@@ -1,0 +1,127 @@
+page {
+  min-height: 100vh;
+  background: #f4f8ff;
+  color: #172033;
+  font-family: MiSans, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+.page {
+  padding: 28rpx;
+  box-sizing: border-box;
+}
+
+.hero {
+  padding: 32rpx;
+  border-radius: 20rpx;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1665d8 0%, #1f8fe5 100%);
+}
+
+.hero-title {
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.hero-subtitle {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.card {
+  margin-top: 24rpx;
+  padding: 28rpx;
+  border: 1rpx solid #d8e5f5;
+  border-radius: 18rpx;
+  background: #ffffff;
+  box-shadow: 0 10rpx 28rpx rgba(22, 101, 216, 0.06);
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #172033;
+}
+
+.muted {
+  color: #64748b;
+}
+
+.badge {
+  display: inline-flex;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: #1665d8;
+  background: #e8f1ff;
+}
+
+.badge-urgent {
+  color: #b42318;
+  background: #fff0ed;
+}
+
+.button-row {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button {
+  flex: 1;
+  height: 78rpx;
+  line-height: 78rpx;
+  border-radius: 14rpx;
+  font-size: 28rpx;
+}
+
+.primary-button {
+  color: #ffffff;
+  background: #1665d8;
+}
+
+.secondary-button {
+  color: #1665d8;
+  border: 1rpx solid #b8d4f8;
+  background: #f7fbff;
+}
+
+.danger-button {
+  color: #b42318;
+  border: 1rpx solid #ffd0c8;
+  background: #fff8f6;
+}
+
+.field {
+  margin-top: 20rpx;
+}
+
+.label {
+  margin-bottom: 10rpx;
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.input,
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1rpx solid #d8e5f5;
+  border-radius: 14rpx;
+  background: #ffffff;
+  color: #172033;
+  font-size: 28rpx;
+}
+
+.input {
+  height: 78rpx;
+  padding: 0 22rpx;
+}
+
+.textarea {
+  min-height: 180rpx;
+  padding: 20rpx 22rpx;
+}

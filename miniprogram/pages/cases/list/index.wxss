@@ -1,0 +1,51 @@
+.filter-row {
+  display: flex;
+  gap: 14rpx;
+  overflow-x: auto;
+  padding-bottom: 6rpx;
+}
+
+.filter {
+  flex: 0 0 auto;
+  padding: 14rpx 22rpx;
+  border: 1rpx solid #d8e5f5;
+  border-radius: 999rpx;
+  color: #31506f;
+  background: #ffffff;
+  font-size: 25rpx;
+}
+
+.filter-active {
+  border-color: #1665d8;
+  color: #1665d8;
+  background: #e8f1ff;
+}
+
+.case-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.case-no {
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.patient {
+  margin-top: 10rpx;
+  font-size: 31rpx;
+  font-weight: 700;
+}
+
+.purpose {
+  margin-top: 16rpx;
+  font-size: 26rpx;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.empty {
+  text-align: center;
+  color: #64748b;
+}

@@ -1,0 +1,4 @@
+.edit-copy {
+  margin: 18rpx 0 28rpx;
+  line-height: 1.55;
+}

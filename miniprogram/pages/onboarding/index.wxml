@@ -1,0 +1,46 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">专家入驻绑定</view>
+    <view class="hero-subtitle">通过运营发放的邀请码绑定专家身份，提交资料后等待审核激活。</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">邀请码</view>
+    <view class="field">
+      <input class="input" value="{{inviteCode}}" bindinput="onCodeInput" placeholder="请输入邀请码" />
+    </view>
+    <view class="button-row">
+      <button class="secondary-button" bindtap="queryInvitation">查看邀约</button>
+      <button class="primary-button" bindtap="claim">绑定邀约</button>
+    </view>
+    <view wx:if="{{invitation}}" class="invite-info">
+      <view>{{invitation.expertName}} · {{invitation.mobileMasked}}</view>
+      <view class="muted">{{invitation.source}} · {{invitation.status}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">入驻资料</view>
+    <view class="field">
+      <view class="label">医院</view>
+      <input class="input" value="{{hospital}}" data-field="hospital" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">科室</view>
+      <input class="input" value="{{department}}" data-field="department" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">职称</view>
+      <input class="input" value="{{title}}" data-field="title" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">专长</view>
+      <input class="input" value="{{specialties}}" data-field="specialties" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">可接诊时间</view>
+      <textarea class="textarea" value="{{availableSlots}}" data-field="availableSlots" bindinput="onFieldInput" />
+    </view>
+    <button class="primary-button submit" bindtap="submitProfile">提交入驻资料</button>
+  </view>
+</view>

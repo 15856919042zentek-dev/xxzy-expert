@@ -1,0 +1,143 @@
+export type ID = string;
+export type ISODateTime = string;
+
+export type ExpertOnboardingStatus =
+  | "invited"
+  | "profile_submitted"
+  | "under_review"
+  | "active"
+  | "paused"
+  | "rejected";
+
+export interface ExpertProfile {
+  id: ID;
+  name: string;
+  mobileMasked: string;
+  hospital: string;
+  department: string;
+  title: string;
+  specialties: string[];
+  hometownTag?: string;
+  licenseNoMasked?: string;
+  status: ExpertOnboardingStatus;
+  availableSlots: string[];
+  serviceStatus: "available" | "busy" | "offline" | "paused";
+}
+
+export interface ExpertInvitation {
+  id: ID;
+  inviteCode: string;
+  expertName: string;
+  mobileMasked: string;
+  source: string;
+  status: "created" | "sent" | "claimed" | "expired" | "cancelled";
+  expiresAt: ISODateTime;
+}
+
+export type ConsultationStatus =
+  | "draft"
+  | "submitted"
+  | "expert_invited"
+  | "needs_more_info"
+  | "expert_accepted"
+  | "scheduled"
+  | "pending_expert_opinion"
+  | "pending_doctor_confirm"
+  | "completed"
+  | "archived"
+  | "expert_declined"
+  | "cancelled"
+  | "closed_incomplete";
+
+export type CasePriority = "normal" | "urgent";
+
+export interface PatientSnapshot {
+  name: string;
+  gender: "男" | "女" | "未知";
+  age: number;
+  phoneMasked?: string;
+  idNoMasked?: string;
+  allergyHistory?: string;
+  pastHistory?: string;
+}
+
+export type AttachmentType =
+  | "consultation_consent"
+  | "lab_report"
+  | "imaging"
+  | "ecg"
+  | "medication_list"
+  | "tongue_face"
+  | "other";
+
+export interface CaseAttachment {
+  id: ID;
+  type: AttachmentType;
+  name: string;
+  fileUrl?: string;
+  description?: string;
+  uploadedBy: ID;
+  uploadedAt: ISODateTime;
+}
+
+export interface ConsultationAppointment {
+  id: ID;
+  scheduledAt: ISODateTime;
+  confirmedByDoctorId?: ID;
+  confirmedByExpertId?: ID;
+  preparationNote?: string;
+}
+
+export interface ExpertOpinionInput {
+  diagnosisSuggestion: string;
+  examinationSuggestion?: string;
+  treatmentSuggestion: string;
+  referralSuggestion?: string;
+  riskNotice?: string;
+  followUpSuggestion?: string;
+}
+
+export interface TimelineItem {
+  id: ID;
+  status: ConsultationStatus;
+  label: string;
+  actorRole: "operator" | "doctor" | "expert";
+  actorName: string;
+  at: ISODateTime;
+}
+
+export interface ConsultationCase {
+  id: ID;
+  caseNo: string;
+  status: ConsultationStatus;
+  priority: CasePriority;
+  patient: PatientSnapshot;
+  localDoctorId: ID;
+  localOrgName: string;
+  department: string;
+  chiefComplaint: string;
+  consultationPurpose: string;
+  invitedExpertId?: ID;
+  acceptedExpertId?: ID;
+  attachments: CaseAttachment[];
+  requiredAttachmentTypes: AttachmentType[];
+  appointment?: ConsultationAppointment;
+  expertOpinion?: ExpertOpinionInput & {
+    id: ID;
+    caseId: ID;
+    expertId: ID;
+    submittedAt: ISODateTime;
+  };
+  timeline: TimelineItem[];
+}
+
+export interface WorkbenchResponse {
+  expert: ExpertProfile;
+  pendingInvites: ConsultationCase[];
+  todoCounts: {
+    pendingReview: number;
+    scheduled: number;
+    pendingOpinion: number;
+    needsMoreInfo: number;
+  };
+}

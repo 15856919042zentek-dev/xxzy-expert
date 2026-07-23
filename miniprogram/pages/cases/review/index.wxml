@@ -1,0 +1,38 @@
+<view class="page" wx:if="{{caseItem}}">
+  <view class="card">
+    <view class="section-title">预审病例</view>
+    <view class="patient">{{caseItem.patient.name}} · {{caseItem.patient.gender}} · {{caseItem.patient.age}} 岁</view>
+    <view class="muted">{{caseItem.localOrgName}} / {{caseItem.department}}</view>
+    <view class="summary">{{caseItem.chiefComplaint}}</view>
+    <view class="summary">{{caseItem.consultationPurpose}}</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">要求补充资料</view>
+    <view class="field">
+      <textarea
+        class="textarea"
+        placeholder="填写需要基层医生补充的检查、病史或附件"
+        value="{{note}}"
+        bindinput="onNoteInput"
+      />
+    </view>
+    <button class="secondary-button single" bindtap="handleMoreInfo">要求补充资料</button>
+  </view>
+
+  <view class="card">
+    <view class="section-title">接受或婉拒</view>
+    <view class="field">
+      <textarea
+        class="textarea"
+        placeholder="如需婉拒，请填写原因"
+        value="{{reason}}"
+        bindinput="onReasonInput"
+      />
+    </view>
+    <view class="button-row">
+      <button class="danger-button" bindtap="handleDecline">婉拒邀约</button>
+      <button class="primary-button" bindtap="handleAccept">接受邀约</button>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,47 @@
+.detail-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.case-no {
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.patient {
+  margin-top: 10rpx;
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.detail-block {
+  margin-top: 22rpx;
+  font-size: 28rpx;
+  line-height: 1.6;
+}
+
+.attachment {
+  display: flex;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #e6eef8;
+  font-size: 27rpx;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: 18rpx 1fr;
+  gap: 14rpx;
+  margin-top: 22rpx;
+  font-size: 26rpx;
+}
+
+.timeline-dot {
+  width: 14rpx;
+  height: 14rpx;
+  margin-top: 10rpx;
+  border-radius: 50%;
+  background: #1665d8;
+}

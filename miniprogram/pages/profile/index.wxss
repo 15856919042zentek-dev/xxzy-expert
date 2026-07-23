@@ -1,0 +1,17 @@
+.profile-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #e6eef8;
+  font-size: 28rpx;
+}
+
+.slots-label {
+  margin-top: 22rpx;
+}
+
+.slot {
+  margin-top: 12rpx;
+  font-size: 27rpx;
+}

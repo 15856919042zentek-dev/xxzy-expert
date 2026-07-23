@@ -1,0 +1,6 @@
+.message-body {
+  margin: 16rpx 0;
+  font-size: 27rpx;
+  line-height: 1.55;
+  color: #334155;
+}

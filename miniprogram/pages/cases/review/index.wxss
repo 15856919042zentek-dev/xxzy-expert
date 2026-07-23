@@ -1,0 +1,16 @@
+.patient {
+  margin-top: 18rpx;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.summary {
+  margin-top: 18rpx;
+  font-size: 27rpx;
+  line-height: 1.6;
+  color: #334155;
+}
+
+.single {
+  margin-top: 20rpx;
+}

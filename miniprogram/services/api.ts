@@ -1,0 +1,89 @@
+import type {
+  ConsultationCase,
+  ExpertInvitation,
+  ExpertOpinionInput,
+  ExpertProfile,
+  WorkbenchResponse
+} from "../types/contracts";
+import { request } from "./request";
+
+export interface ExpertSessionResponse {
+  id: string;
+  role: "expert";
+  token?: string;
+  expiresIn?: number;
+  expert: ExpertProfile;
+}
+
+export function wechatLogin(code: string) {
+  return request<ExpertSessionResponse, { code: string }>("/api/auth/wechat-login", {
+    method: "POST",
+    data: { code }
+  });
+}
+
+export function getCurrentExpert() {
+  return request<ExpertSessionResponse>("/api/auth/me");
+}
+
+export function getWorkbench() {
+  return request<WorkbenchResponse>("/api/workbench");
+}
+
+export function getInvitation(code: string) {
+  return request<ExpertInvitation>(`/api/expert-invitations/${code}`);
+}
+
+export function claimInvitation(code: string) {
+  return request<{ invitation: ExpertInvitation; expert: ExpertProfile }>(`/api/expert-invitations/${code}/claim`, {
+    method: "POST"
+  });
+}
+
+export function submitExpertProfile(expertId: string, data: Partial<ExpertProfile>) {
+  return request<ExpertProfile, Partial<ExpertProfile>>(`/api/experts/${expertId}/profile`, {
+    method: "POST",
+    data
+  });
+}
+
+export function listCases(status?: string) {
+  const query = status ? `?status=${status}` : "";
+  return request<{ items: ConsultationCase[] }>(`/api/cases${query}`);
+}
+
+export function getCase(caseId: string) {
+  return request<ConsultationCase>(`/api/cases/${caseId}`);
+}
+
+export function requestMoreInfo(caseId: string, note: string) {
+  return request<ConsultationCase, { note: string }>(`/api/cases/${caseId}/request-more-info`, {
+    method: "POST",
+    data: { note }
+  });
+}
+
+export function acceptCase(caseId: string) {
+  return request<ConsultationCase>(`/api/cases/${caseId}/accept`, { method: "POST" });
+}
+
+export function declineCase(caseId: string, reason: string) {
+  return request<ConsultationCase, { reason: string }>(`/api/cases/${caseId}/decline`, {
+    method: "POST",
+    data: { reason }
+  });
+}
+
+export function confirmAppointment(caseId: string, scheduledAt: string, preparationNote: string) {
+  return request<ConsultationCase, { scheduledAt: string; preparationNote: string }>(`/api/cases/${caseId}/appointment`, {
+    method: "POST",
+    data: { scheduledAt, preparationNote }
+  });
+}
+
+export function submitOpinion(caseId: string, opinion: ExpertOpinionInput) {
+  return request<ConsultationCase, ExpertOpinionInput>(`/api/cases/${caseId}/expert-opinion`, {
+    method: "POST",
+    data: opinion
+  });
+}

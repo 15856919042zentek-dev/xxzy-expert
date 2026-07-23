@@ -1,0 +1,7 @@
+<view class="page">
+  <view wx:for="{{messages}}" wx:key="id" class="card">
+    <view class="section-title">{{item.title}}</view>
+    <view class="message-body">{{item.content}}</view>
+    <view class="muted">{{item.at}}</view>
+  </view>
+</view>

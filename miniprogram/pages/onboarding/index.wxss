@@ -1,0 +1,11 @@
+.invite-info {
+  margin-top: 20rpx;
+  padding: 18rpx;
+  border-radius: 14rpx;
+  background: #f8fbff;
+  font-size: 27rpx;
+}
+
+.submit {
+  margin-top: 28rpx;
+}

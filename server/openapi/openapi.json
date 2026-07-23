@@ -1,0 +1,75 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "XXZY Expert API",
+    "version": "0.1.0",
+    "description": "专家端后端 API 草案。专家小程序只调用本 API；跨端病例与附件数据由本后端通过端间 API 获取。"
+  },
+  "paths": {
+    "/api/auth/wechat-login": {
+      "post": {
+        "summary": "专家小程序微信登录"
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "当前专家会话"
+      }
+    },
+    "/api/workbench": {
+      "get": {
+        "summary": "专家工作台与医生推送待处理邀约队列"
+      }
+    },
+    "/api/expert-invitations/{code}": {
+      "get": {
+        "summary": "按邀请码查看入驻邀约"
+      }
+    },
+    "/api/expert-invitations/{code}/claim": {
+      "post": {
+        "summary": "专家绑定入驻邀约"
+      }
+    },
+    "/api/experts/{id}/profile": {
+      "post": {
+        "summary": "专家提交或更新入驻资料"
+      }
+    },
+    "/api/cases": {
+      "get": {
+        "summary": "按专家角色返回会诊单列表"
+      }
+    },
+    "/api/cases/{id}": {
+      "get": {
+        "summary": "会诊单详情"
+      }
+    },
+    "/api/cases/{id}/request-more-info": {
+      "post": {
+        "summary": "专家要求补充资料"
+      }
+    },
+    "/api/cases/{id}/accept": {
+      "post": {
+        "summary": "专家接受邀约"
+      }
+    },
+    "/api/cases/{id}/decline": {
+      "post": {
+        "summary": "专家婉拒邀约"
+      }
+    },
+    "/api/cases/{id}/appointment": {
+      "post": {
+        "summary": "确认会诊预约时间和准备事项，不包含任何会议链接、会议号或音视频字段"
+      }
+    },
+    "/api/cases/{id}/expert-opinion": {
+      "post": {
+        "summary": "专家提交结构化会诊建议"
+      }
+    }
+  }
+}

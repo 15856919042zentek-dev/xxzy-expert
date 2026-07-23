@@ -1,0 +1,61 @@
+<view class="page" wx:if="{{caseItem}}">
+  <view class="card detail-head">
+    <view>
+      <view class="case-no">{{caseItem.caseNo}}</view>
+      <view class="patient">{{caseItem.patient.name}} · {{caseItem.patient.gender}} · {{caseItem.patient.age}} 岁</view>
+      <view class="muted">{{caseItem.localOrgName}} / {{caseItem.department}}</view>
+    </view>
+    <view class="badge {{caseItem.priority === 'urgent' ? 'badge-urgent' : ''}}">{{caseItem.statusText}}</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">病情摘要</view>
+    <view class="detail-block">
+      <view class="label">主诉</view>
+      <view>{{caseItem.chiefComplaint}}</view>
+    </view>
+    <view class="detail-block">
+      <view class="label">会诊目的</view>
+      <view>{{caseItem.consultationPurpose}}</view>
+    </view>
+    <view class="detail-block">
+      <view class="label">既往史</view>
+      <view>{{caseItem.patient.pastHistory || "未填写"}}</view>
+    </view>
+    <view class="detail-block">
+      <view class="label">过敏史</view>
+      <view>{{caseItem.patient.allergyHistory || "未填写"}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">附件</view>
+    <view
+      wx:for="{{caseItem.attachments}}"
+      wx:key="id"
+      class="attachment"
+      bindtap="previewAttachment"
+      data-url="{{item.fileUrl}}"
+    >
+      <view>{{item.name}}</view>
+      <view class="muted">{{item.type}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">流程留痕</view>
+    <view wx:for="{{caseItem.timeline}}" wx:key="id" class="timeline-item">
+      <view class="timeline-dot"></view>
+      <view>
+        <view>{{item.label}}</view>
+        <view class="muted">{{item.actorName}} · {{item.at}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="button-row">
+    <button wx:if="{{caseItem.status === 'expert_invited'}}" class="primary-button" bindtap="openReview">预审处理</button>
+    <button wx:if="{{caseItem.status === 'expert_accepted'}}" class="primary-button" bindtap="openAppointment">确认预约</button>
+    <button wx:if="{{caseItem.status === 'scheduled' || caseItem.status === 'pending_expert_opinion'}}" class="primary-button" bindtap="openOpinion">提交会诊建议</button>
+  </view>
+</view>

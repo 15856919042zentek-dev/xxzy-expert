@@ -1,0 +1,20 @@
+<view class="page">
+  <view class="card">
+    <view class="section-title">会诊预约</view>
+    <view class="muted">仅记录预约时间和准备事项，具体线上会诊由项目外流程人工完成。</view>
+    <view class="field">
+      <view class="label">预约时间</view>
+      <input class="input" value="{{scheduledAt}}" bindinput="onScheduledInput" />
+    </view>
+    <view class="field">
+      <view class="label">准备事项</view>
+      <textarea
+        class="textarea"
+        value="{{preparationNote}}"
+        bindinput="onNoteInput"
+        placeholder="请医生提前准备的检查单、用药清单或测量记录"
+      />
+    </view>
+    <button class="primary-button submit" bindtap="submitAppointment">确认会诊预约</button>
+  </view>
+</view>

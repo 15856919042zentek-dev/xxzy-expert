@@ -1,0 +1,47 @@
+{
+  "pages": [
+    "pages/workbench/index",
+    "pages/cases/list/index",
+    "pages/cases/detail/index",
+    "pages/cases/review/index",
+    "pages/cases/appointment/index",
+    "pages/cases/opinion/index",
+    "pages/onboarding/index",
+    "pages/messages/index",
+    "pages/profile/index",
+    "pages/profile/edit/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "乡贤助医专家端",
+    "navigationBarBackgroundColor": "#1665d8",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f4f8ff",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#64748b",
+    "selectedColor": "#1665d8",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/workbench/index",
+        "text": "工作台"
+      },
+      {
+        "pagePath": "pages/cases/list/index",
+        "text": "会诊"
+      },
+      {
+        "pagePath": "pages/messages/index",
+        "text": "消息"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

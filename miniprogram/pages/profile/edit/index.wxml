@@ -1,0 +1,7 @@
+<view class="page">
+  <view class="card">
+    <view class="section-title">编辑专家资料</view>
+    <view class="muted edit-copy">MVP 阶段复用入驻资料提交表单，后续再拆分服务状态和可接诊时间设置。</view>
+    <button class="primary-button" bindtap="goOnboarding">进入资料表单</button>
+  </view>
+</view>

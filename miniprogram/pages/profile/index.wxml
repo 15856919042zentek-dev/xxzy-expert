@@ -1,0 +1,35 @@
+<view class="page" wx:if="{{expert}}">
+  <view class="hero">
+    <view class="hero-title">{{expert.name}}</view>
+    <view class="hero-subtitle">{{expert.hospital}} · {{expert.department}} · {{expert.title}}</view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">服务状态</view>
+    <view class="profile-row">
+      <text>入驻状态</text>
+      <text class="badge">{{statusText}}</text>
+    </view>
+    <view class="profile-row">
+      <text>接诊状态</text>
+      <text class="badge">{{serviceText}}</text>
+    </view>
+    <view class="profile-row">
+      <text>乡贤标识</text>
+      <text>{{expert.hometownTag || "未设置"}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-title">专长与时间</view>
+    <view class="muted">专长</view>
+    <view>{{expert.specialties.join("、")}}</view>
+    <view class="muted slots-label">可接诊时间</view>
+    <view wx:for="{{expert.availableSlots}}" wx:key="*this" class="slot">{{item}}</view>
+  </view>
+
+  <view class="button-row">
+    <button class="secondary-button" bindtap="openOnboarding">入驻资料</button>
+    <button class="primary-button" bindtap="openEdit">编辑资料</button>
+  </view>
+</view>

@@ -1,0 +1,30 @@
+<view class="page">
+  <view class="card">
+    <view class="section-title">结构化会诊建议</view>
+    <view class="field">
+      <view class="label">诊断建议</view>
+      <textarea class="textarea" data-field="diagnosisSuggestion" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">检查建议</view>
+      <textarea class="textarea" data-field="examinationSuggestion" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">治疗参考</view>
+      <textarea class="textarea" data-field="treatmentSuggestion" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">转诊建议</view>
+      <textarea class="textarea" data-field="referralSuggestion" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">风险提示</view>
+      <textarea class="textarea" data-field="riskNotice" bindinput="onFieldInput" />
+    </view>
+    <view class="field">
+      <view class="label">随访建议</view>
+      <textarea class="textarea" data-field="followUpSuggestion" bindinput="onFieldInput" />
+    </view>
+    <button class="primary-button submit" bindtap="submit">提交会诊建议</button>
+  </view>
+</view>
