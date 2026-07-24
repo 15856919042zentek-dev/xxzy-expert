@@ -1,7 +1,15 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { z } from "zod";
-import { applyExpertAction, summarizeWorkbench } from "./domain/workflow.js";
+import type { IncomingHttpHeaders } from "node:http";
+import type {
+  ConsultationCase,
+  ExpertActionCallback,
+  ExpertInvitationDelivery,
+  ExpertInvitationReceipt
+} from "./domain/contracts.js";
+import { applyExpertAction, summarizeWorkbench, type ExpertAction } from "./domain/workflow.js";
+import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
 const appointmentSchema = z.object({
@@ -26,8 +34,53 @@ const profileSchema = z.object({
   availableSlots: z.array(z.string()).default([])
 });
 
-export function buildServer(repository: ExpertRepository = createRepository()) {
+const attachmentSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(["consultation_consent", "lab_report", "imaging", "ecg", "medication_list", "tongue_face", "other"]),
+  name: z.string().min(1),
+  fileUrl: z.string().optional(),
+  description: z.string().optional(),
+  uploadedBy: z.string().min(1),
+  uploadedAt: z.string().min(1)
+});
+
+const invitationDeliverySchema = z.object({
+  invitationId: z.string().min(1),
+  caseId: z.string().min(1),
+  caseNo: z.string().min(1),
+  expertId: z.string().min(1),
+  priority: z.enum(["normal", "urgent"]),
+  patient: z.object({
+    name: z.string().min(1),
+    gender: z.enum(["男", "女", "未知"]),
+    age: z.number(),
+    phoneMasked: z.string().optional(),
+    idNoMasked: z.string().optional(),
+    allergyHistory: z.string().optional(),
+    pastHistory: z.string().optional()
+  }),
+  chiefComplaint: z.string().min(1),
+  consultationPurpose: z.string().min(1),
+  attachments: z.array(attachmentSchema),
+  invitedAt: z.string().min(1)
+});
+
+export interface BuildServerOptions {
+  internalServiceToken?: string;
+  doctorClient?: DoctorClient;
+}
+
+export function buildServer(repository: ExpertRepository = createRepository(), options: BuildServerOptions = {}) {
   const app = Fastify({ logger: false });
+  const internalServiceToken =
+    options.internalServiceToken ?? process.env.X_INTERNAL_SERVICE_TOKEN ?? "dev-internal-service-token";
+  const doctorClient =
+    options.doctorClient ??
+    createDoctorClient({
+      baseUrl: process.env.DOCTOR_API_BASE_URL,
+      internalServiceToken,
+      fallbackCases: () => repository.cases
+    });
 
   void app.register(cors, {
     origin: true
@@ -58,6 +111,46 @@ export function buildServer(repository: ExpertRepository = createRepository()) {
     expert: repository.session.expert,
     ...summarizeWorkbench(repository.cases)
   }));
+
+  app.post("/api/internal/invitations", async (request, reply) => {
+    const internalRequest = validateInternalRequest(request.headers, internalServiceToken);
+    if (!internalRequest.ok) {
+      return reply.code(internalRequest.status).send(internalRequest.body);
+    }
+
+    const delivery = invitationDeliverySchema.parse(request.body) as ExpertInvitationDelivery;
+    const existingReceipt = repository.invitationReceipts.find(
+      (item) => item.idempotencyKey === internalRequest.idempotencyKey && item.invitationId === delivery.invitationId
+    );
+
+    if (existingReceipt) {
+      return reply.code(200).send({
+        queueItemId: existingReceipt.queueItemId,
+        caseId: existingReceipt.caseId,
+        status: "duplicate"
+      } satisfies ExpertInvitationReceipt);
+    }
+
+    const receipt: ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string } = {
+      queueItemId: `queue-${delivery.invitationId}`,
+      caseId: delivery.caseId,
+      status: "queued",
+      idempotencyKey: internalRequest.idempotencyKey,
+      invitationId: delivery.invitationId
+    };
+
+    repository.invitationReceipts.push(receipt);
+
+    if (!repository.cases.some((item) => item.id === delivery.caseId)) {
+      repository.cases.push(createCaseFromInvitationDelivery(delivery));
+    }
+
+    return reply.code(201).send({
+      queueItemId: receipt.queueItemId,
+      caseId: receipt.caseId,
+      status: receipt.status
+    } satisfies ExpertInvitationReceipt);
+  });
 
   app.get("/api/expert-invitations/:code", async (request, reply) => {
     const { code } = z.object({ code: z.string() }).parse(request.params);
@@ -111,7 +204,8 @@ export function buildServer(repository: ExpertRepository = createRepository()) {
   });
 
   app.get("/api/cases/:id", async (request, reply) => {
-    const caseItem = findCase(repository, request.params);
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const caseItem = (await doctorClient.getCase(id)) ?? findCase(repository, request.params);
     if (!caseItem) {
       return reply.code(404).send({ message: "Case not found" });
     }
@@ -120,93 +214,184 @@ export function buildServer(repository: ExpertRepository = createRepository()) {
   });
 
   app.post("/api/cases/:id/request-more-info", async (request, reply) => {
-    const result = updateCase(repository, request.params, (caseItem) =>
-      applyExpertAction(caseItem, {
-        type: "request_more_info",
-        note: z.object({ note: z.string().min(1) }).parse(request.body).note
-      })
-    );
+    const action: ExpertAction = {
+      type: "request_more_info",
+      note: z.object({ note: z.string().min(1) }).parse(request.body).note
+    };
+    const result = await commitExpertAction(repository, doctorClient, request.params, action, request.headers);
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
-    return result;
+    if (!result.ok) {
+      return reply.code(result.status).send(result.body);
+    }
+
+    return result.caseItem;
   });
 
   app.post("/api/cases/:id/accept", async (request, reply) => {
-    const result = updateCase(repository, request.params, (caseItem) =>
-      applyExpertAction(caseItem, {
+    const result = await commitExpertAction(
+      repository,
+      doctorClient,
+      request.params,
+      {
         type: "accept"
-      })
+      },
+      request.headers
     );
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
-    return result;
+    if (!result.ok) {
+      return reply.code(result.status).send(result.body);
+    }
+
+    return result.caseItem;
   });
 
   app.post("/api/cases/:id/decline", async (request, reply) => {
-    const result = updateCase(repository, request.params, (caseItem) =>
-      applyExpertAction(caseItem, {
-        type: "decline",
-        reason: z.object({ reason: z.string().min(1) }).parse(request.body).reason
-      })
-    );
+    const action: ExpertAction = {
+      type: "decline",
+      reason: z.object({ reason: z.string().min(1) }).parse(request.body).reason
+    };
+    const result = await commitExpertAction(repository, doctorClient, request.params, action, request.headers);
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
-    return result;
+    if (!result.ok) {
+      return reply.code(result.status).send(result.body);
+    }
+
+    return result.caseItem;
   });
 
   app.post("/api/cases/:id/appointment", async (request, reply) => {
     const body = appointmentSchema.parse(request.body);
-    const result = updateCase(repository, request.params, (caseItem) =>
-      applyExpertAction(caseItem, {
+    const result = await commitExpertAction(
+      repository,
+      doctorClient,
+      request.params,
+      {
         type: "confirm_appointment",
         ...body
-      })
+      },
+      request.headers
     );
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
-    return result;
+    if (!result.ok) {
+      return reply.code(result.status).send(result.body);
+    }
+
+    return result.caseItem;
   });
 
   app.post("/api/cases/:id/expert-opinion", async (request, reply) => {
     const opinion = opinionSchema.parse(request.body);
-    const result = updateCase(repository, request.params, (caseItem) =>
-      applyExpertAction(caseItem, {
+    const result = await commitExpertAction(
+      repository,
+      doctorClient,
+      request.params,
+      {
         type: "submit_opinion",
         opinion
-      })
+      },
+      request.headers
     );
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
-    return result;
+    if (!result.ok) {
+      return reply.code(result.status).send(result.body);
+    }
+
+    return result.caseItem;
   });
 
   return app;
 }
 
-function findCase(repository: ExpertRepository, params: unknown) {
-  const { id } = z.object({ id: z.string() }).parse(params);
-  return repository.cases.find((item) => item.id === id);
+type InternalValidationResult =
+  | { ok: true; idempotencyKey: string }
+  | { ok: false; status: number; body: { code: string; message: string } };
+
+function validateInternalRequest(headers: IncomingHttpHeaders, internalServiceToken: string): InternalValidationResult {
+  if (getHeader(headers, "x-internal-service-token") !== internalServiceToken) {
+    return {
+      ok: false,
+      status: 401,
+      body: {
+        code: "INTERNAL_TOKEN_INVALID",
+        message: "Internal service token is missing or invalid"
+      }
+    };
+  }
+
+  const idempotencyKey = getHeader(headers, "x-idempotency-key");
+  if (!idempotencyKey) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        code: "IDEMPOTENCY_KEY_REQUIRED",
+        message: "X-Idempotency-Key is required for internal writes"
+      }
+    };
+  }
+
+  return { ok: true, idempotencyKey };
 }
 
-function updateCase(
+function getHeader(headers: IncomingHttpHeaders, key: string): string | undefined {
+  const value = headers[key.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function createCaseFromInvitationDelivery(delivery: ExpertInvitationDelivery): ConsultationCase {
+  return {
+    id: delivery.caseId,
+    caseNo: delivery.caseNo,
+    status: "expert_invited",
+    priority: delivery.priority,
+    patient: delivery.patient,
+    localDoctorId: "doctor-service",
+    localOrgName: "医生端受控会诊",
+    department: "待同步科室",
+    chiefComplaint: delivery.chiefComplaint,
+    consultationPurpose: delivery.consultationPurpose,
+    invitedExpertId: delivery.expertId,
+    attachments: delivery.attachments,
+    requiredAttachmentTypes: ["consultation_consent"],
+    timeline: [
+      {
+        id: `tl-${delivery.invitationId}-1`,
+        status: "expert_invited",
+        label: "医生已发送专家邀约",
+        actorRole: "doctor",
+        actorName: "医生端",
+        at: delivery.invitedAt
+      }
+    ]
+  };
+}
+
+async function commitExpertAction(
   repository: ExpertRepository,
+  doctorClient: DoctorClient,
   params: unknown,
-  updater: (caseItem: ExpertRepository["cases"][number]) => ExpertRepository["cases"][number]
+  action: ExpertAction,
+  headers: IncomingHttpHeaders
 ) {
   const { id } = z.object({ id: z.string() }).parse(params);
   const index = repository.cases.findIndex((item) => item.id === id);
@@ -220,7 +405,87 @@ function updateCase(
     return undefined;
   }
 
-  const next = updater(current);
-  repository.cases[index] = next;
-  return next;
+  let nextCase: ConsultationCase;
+  try {
+    nextCase = applyExpertAction(current, action);
+  } catch (error) {
+    return {
+      ok: false as const,
+      status: 409,
+      body: {
+        code: "EXPERT_ACTION_INVALID",
+        message: error instanceof Error ? error.message : "Expert action is invalid"
+      }
+    };
+  }
+
+  const actionId = getHeader(headers, "x-idempotency-key") ?? createActionId(current.id, action.type);
+  const callback = createExpertActionCallback(current, action, actionId);
+  const doctorResult = await doctorClient.sendExpertAction(current.id, callback, actionId);
+
+  if (!doctorResult.ok) {
+    return {
+      ok: false as const,
+      status: 502,
+      body: {
+        code: "DOCTOR_CALLBACK_FAILED",
+        message: "Doctor API did not accept the expert action",
+        upstreamStatus: doctorResult.status,
+        upstreamCode: doctorResult.errorCode
+      }
+    };
+  }
+
+  repository.cases[index] = doctorResult.case ?? nextCase;
+
+  return {
+    ok: true as const,
+    caseItem: repository.cases[index]
+  };
+}
+
+function createActionId(caseId: string, actionType: ExpertAction["type"]) {
+  return `expert-${caseId}-${actionType}-${Date.now()}`;
+}
+
+function createExpertActionCallback(
+  caseItem: ConsultationCase,
+  action: ExpertAction,
+  actionId: string
+): ExpertActionCallback {
+  const base = {
+    actionId,
+    expertId: caseItem.invitedExpertId ?? "expert-unknown",
+    type: action.type,
+    occurredAt: new Date().toISOString()
+  };
+
+  if (action.type === "request_more_info") {
+    return { ...base, note: action.note };
+  }
+
+  if (action.type === "decline") {
+    return { ...base, reason: action.reason };
+  }
+
+  if (action.type === "confirm_appointment") {
+    return {
+      ...base,
+      appointment: {
+        scheduledAt: action.scheduledAt,
+        ...(action.preparationNote ? { preparationNote: action.preparationNote } : {})
+      }
+    };
+  }
+
+  if (action.type === "submit_opinion") {
+    return { ...base, opinion: action.opinion };
+  }
+
+  return base;
+}
+
+function findCase(repository: ExpertRepository, params: unknown) {
+  const { id } = z.object({ id: z.string() }).parse(params);
+  return repository.cases.find((item) => item.id === id);
 }

@@ -159,3 +159,40 @@ export interface ExpertSession {
   token: string;
   expert: ExpertProfile;
 }
+
+export interface ExpertInvitationDelivery {
+  invitationId: ID;
+  caseId: ID;
+  caseNo: string;
+  expertId: ID;
+  priority: CasePriority;
+  patient: PatientSnapshot;
+  chiefComplaint: string;
+  consultationPurpose: string;
+  attachments: CaseAttachment[];
+  invitedAt: ISODateTime;
+}
+
+export interface ExpertInvitationReceipt {
+  queueItemId: ID;
+  caseId: ID;
+  status: "queued" | "duplicate";
+}
+
+export type ExpertActionType =
+  | "request_more_info"
+  | "accept"
+  | "decline"
+  | "confirm_appointment"
+  | "submit_opinion";
+
+export interface ExpertActionCallback {
+  actionId: ID;
+  expertId: ID;
+  type: ExpertActionType;
+  occurredAt: ISODateTime;
+  note?: string;
+  reason?: string;
+  appointment?: Pick<ConsultationAppointment, "scheduledAt" | "preparationNote">;
+  opinion?: ExpertOpinionInput;
+}

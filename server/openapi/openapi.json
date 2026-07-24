@@ -70,6 +70,11 @@
       "post": {
         "summary": "专家提交结构化会诊建议"
       }
+    },
+    "/api/internal/invitations": {
+      "post": {
+        "summary": "医生端后端投递专家邀约，需 X-Internal-Service-Token 与 X-Idempotency-Key"
+      }
     }
   }
 }

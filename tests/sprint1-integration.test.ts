@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { buildServer } from "../server/src/app";
+import { createRepository } from "../server/src/repositories/memory";
+import { makeCase } from "./helpers/cases";
+
+const internalHeaders = {
+  "x-internal-service-token": "test-internal-token",
+  "x-idempotency-key": "invite-key-001"
+};
+
+describe("Sprint 1 expert integration API", () => {
+  it("rejects internal invitation delivery without service token", async () => {
+    const app = buildServer(createRepository(), { internalServiceToken: "test-internal-token" });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: {
+        "x-idempotency-key": "missing-token-key"
+      },
+      payload: invitationPayload()
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({ code: "INTERNAL_TOKEN_INVALID" });
+
+    await app.close();
+  });
+
+  it("stores doctor delivered invitations idempotently in the pending queue", async () => {
+    const repository = createRepository({ seedCases: [] });
+    const app = buildServer(repository, { internalServiceToken: "test-internal-token" });
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: internalHeaders,
+      payload: invitationPayload({ caseId: "doctor-case-77", invitationId: "doctor-invite-77" })
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: internalHeaders,
+      payload: invitationPayload({ caseId: "doctor-case-77", invitationId: "doctor-invite-77" })
+    });
+    const cases = await app.inject({ method: "GET", url: "/api/cases?status=expert_invited" });
+
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toEqual({
+      queueItemId: "queue-doctor-invite-77",
+      caseId: "doctor-case-77",
+      status: "queued"
+    });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toEqual({
+      queueItemId: "queue-doctor-invite-77",
+      caseId: "doctor-case-77",
+      status: "duplicate"
+    });
+    expect(cases.json().items).toHaveLength(1);
+
+    await app.close();
+  });
+
+  it("does not update local queue state when doctor action callback fails", async () => {
+    const repository = createRepository({ seedCases: [makeCase({ id: "case-callback-fail" })] });
+    const app = buildServer(repository, {
+      internalServiceToken: "test-internal-token",
+      doctorClient: {
+        async sendExpertAction() {
+          return { ok: false, status: 503, errorCode: "DOCTOR_API_UNAVAILABLE" };
+        },
+        async getCase(caseId) {
+          return repository.cases.find((item) => item.id === caseId);
+        },
+        async listCases() {
+          return repository.cases;
+        }
+      }
+    });
+
+    const response = await app.inject({ method: "POST", url: "/api/cases/case-callback-fail/accept" });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toMatchObject({ code: "DOCTOR_CALLBACK_FAILED" });
+    expect(repository.cases.find((item) => item.id === "case-callback-fail")?.status).toBe("expert_invited");
+
+    await app.close();
+  });
+
+  it("uses doctor controlled detail API for case details when available", async () => {
+    const repository = createRepository({
+      seedCases: [
+        makeCase({
+          id: "case-doctor-detail",
+          chiefComplaint: "本端队列摘要"
+        })
+      ]
+    });
+    const app = buildServer(repository, {
+      internalServiceToken: "test-internal-token",
+      doctorClient: {
+        async sendExpertAction() {
+          return { ok: true, status: 200 };
+        },
+        async getCase(caseId) {
+          return makeCase({
+            id: caseId,
+            chiefComplaint: "医生端受控详情",
+            localOrgName: "医生端接口返回机构"
+          });
+        },
+        async listCases() {
+          return repository.cases;
+        }
+      }
+    });
+
+    const response = await app.inject({ method: "GET", url: "/api/cases/case-doctor-detail" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      id: "case-doctor-detail",
+      chiefComplaint: "医生端受控详情",
+      localOrgName: "医生端接口返回机构"
+    });
+
+    await app.close();
+  });
+});
+
+function invitationPayload(overrides: Partial<ReturnType<typeof invitationPayload>> = {}) {
+  return {
+    invitationId: "doctor-invite-1001",
+    caseId: "doctor-case-1001",
+    caseNo: "MC-QY-20260724-1001",
+    expertId: "expert-1",
+    priority: "urgent" as const,
+    patient: {
+      name: "赵某",
+      gender: "男" as const,
+      age: 62,
+      phoneMasked: "136****9988",
+      pastHistory: "高血压病史"
+    },
+    chiefComplaint: "胸闷伴头晕 2 天。",
+    consultationPurpose: "请专家协助评估后续处置建议。",
+    attachments: [
+      {
+        id: "att-consent-1001",
+        type: "consultation_consent" as const,
+        name: "会诊同意书.pdf",
+        uploadedBy: "doctor-9",
+        uploadedAt: "2026-07-24T09:00:00+08:00"
+      }
+    ],
+    invitedAt: "2026-07-24T09:15:00+08:00",
+    ...overrides
+  };
+}

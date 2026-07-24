@@ -2,7 +2,7 @@
 
 本目录用于专家端微信小程序正式研发，包含独立微信小程序和独立专家端后端 API。专家小程序只调用本目录后端；病例详情、附件、邀约状态等跨端数据由专家端后端通过 API 获取，不直连医生端或运营端数据库。
 
-## Sprint 0 范围
+## Sprint 0 / Sprint 1 范围
 
 - 原生微信小程序 + TypeScript 工程骨架。
 - Fastify + TypeScript 专家端后端 API 骨架。
@@ -10,7 +10,9 @@
 - 专家入驻绑定、资料提交、审核状态页面骨架。
 - 工作台、会诊列表、会诊详情、预审操作、预约确认、提交建议页面骨架。
 - 工作台展示医生直接推送的待处理邀约队列。
-- 对齐 `../planner/API_CONTRACT_V1.md` 中的字段与状态。
+- 接收医生端后端 `POST /api/internal/invitations` 投递的专家邀约。
+- 专家预审、预约确认、提交建议时，先回写医生端后端 `POST /api/internal/cases/:id/expert-actions`，成功后再更新本端队列状态。
+- 对齐 planner commit `7b483d3` 中 `planner/API_CONTRACT_V1.md` 的字段、状态和 Sprint 1 服务间接口。
 
 ## 不做范围
 
@@ -22,7 +24,7 @@
 ## 目录
 
 ```text
-expert/
+xxzy-expert/
   miniprogram/       微信小程序原生 TypeScript 工程
   server/            专家端后端 API
   tests/             状态流和 API 骨架测试
@@ -43,13 +45,24 @@ npm run mp:preview
 默认专家端后端地址：
 
 ```text
-http://127.0.0.1:4013
+http://127.0.0.1:4102
 ```
 
 小程序内默认 API base URL 位于 `miniprogram/app.ts`：
 
 ```ts
-apiBaseUrl: "http://127.0.0.1:4013"
+apiBaseUrl: "http://127.0.0.1:4102"
+```
+
+`.env.local` 建议：
+
+```dotenv
+ADMIN_API_BASE_URL=http://127.0.0.1:4100
+DOCTOR_API_BASE_URL=http://127.0.0.1:4101
+EXPERT_API_BASE_URL=http://127.0.0.1:4102
+EXPERT_API_HOST=127.0.0.1
+EXPERT_API_PORT=4102
+X_INTERNAL_SERVICE_TOKEN=replace-with-local-random-value
 ```
 
 ## 小程序调试条件
@@ -76,3 +89,10 @@ apiBaseUrl: "http://127.0.0.1:4013"
 - `POST /api/cases/:id/decline`
 - `POST /api/cases/:id/appointment`
 - `POST /api/cases/:id/expert-opinion`
+- `POST /api/internal/invitations`
+
+专家端后端会调用医生端：
+
+- `POST /api/internal/cases/:id/expert-actions`
+- `GET /api/internal/cases/:id`
+- `GET /api/internal/cases`

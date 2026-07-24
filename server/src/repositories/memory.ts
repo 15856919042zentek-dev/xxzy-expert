@@ -1,12 +1,23 @@
-import type { ConsultationCase, ExpertInvitation, ExpertProfile, ExpertSession } from "../domain/contracts.js";
+import type {
+  ConsultationCase,
+  ExpertInvitation,
+  ExpertInvitationReceipt,
+  ExpertProfile,
+  ExpertSession
+} from "../domain/contracts.js";
 
 export interface ExpertRepository {
   session: ExpertSession;
   invitations: ExpertInvitation[];
   cases: ConsultationCase[];
+  invitationReceipts: Array<ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string }>;
 }
 
-export function createRepository(): ExpertRepository {
+interface CreateRepositoryOptions {
+  seedCases?: ConsultationCase[];
+}
+
+export function createRepository(options: CreateRepositoryOptions = {}): ExpertRepository {
   const expert: ExpertProfile = {
     id: "expert-1",
     name: "王明远",
@@ -40,7 +51,8 @@ export function createRepository(): ExpertRepository {
         expiresAt: "2026-08-31T23:59:59+08:00"
       }
     ],
-    cases: [
+    invitationReceipts: [],
+    cases: options.seedCases ?? [
       {
         id: "case-1001",
         caseNo: "MC-QY-20260723-001",
