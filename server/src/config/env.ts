@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import dotenv from "dotenv";
 
@@ -12,9 +12,10 @@ export interface ServerEnvLoadResult {
 export function loadServerEnv(rootDir = process.cwd()): ServerEnvLoadResult {
   const envPath = resolve(rootDir, ".env");
   const envLocalPath = resolve(rootDir, ".env.local");
+  const externalEnvKeys = new Set(Object.keys(process.env));
 
   const loadedEnv = loadDotenvFile(envPath, false);
-  const loadedEnvLocal = loadDotenvFile(envLocalPath, true);
+  const loadedEnvLocal = loadEnvLocalFile(envLocalPath, externalEnvKeys);
 
   return {
     envPath,
@@ -31,4 +32,19 @@ function loadDotenvFile(path: string, override: boolean) {
 
   const result = dotenv.config({ path, override, quiet: true });
   return result.parsed !== undefined;
+}
+
+function loadEnvLocalFile(path: string, externalEnvKeys: Set<string>) {
+  if (!existsSync(path)) {
+    return false;
+  }
+
+  const parsed = dotenv.parse(readFileSync(path));
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!externalEnvKeys.has(key)) {
+      process.env[key] = value;
+    }
+  }
+
+  return true;
 }

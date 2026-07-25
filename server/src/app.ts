@@ -466,11 +466,20 @@ async function commitExpertAction(
     };
   }
 
-  repository.cases[index] = doctorResult.case ?? nextCase;
+  const storedCase = doctorResult.case ?? nextCase;
+  repository.cases[index] = storedCase;
+  const doctorCallbackResponse = {
+    case: storedCase,
+    timelineItem: doctorResult.timelineItem ?? storedCase.timeline[storedCase.timeline.length - 1],
+    duplicate: doctorResult.duplicate ?? false
+  };
 
   return {
     ok: true as const,
-    caseItem: repository.cases[index]
+    caseItem: {
+      ...storedCase,
+      doctorResult: doctorCallbackResponse
+    }
   };
 }
 

@@ -119,7 +119,16 @@ describe("Sprint 1 expert integration API", () => {
               status: "expert_accepted",
               invitedExpertId: "expert-001",
               acceptedExpertId: "expert-001"
-            })
+            }),
+            timelineItem: {
+              id: "tl-doctor-accept-1",
+              status: "expert_accepted",
+              label: "专家已接受邀约",
+              actorRole: "expert",
+              actorName: "王明远",
+              at: "2026-07-24T10:00:00+08:00"
+            },
+            duplicate: false
           };
         },
         async getCase(caseId) {
@@ -135,6 +144,20 @@ describe("Sprint 1 expert integration API", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status: "expert_accepted", acceptedExpertId: "expert-001" });
+    expect(response.json()).toMatchObject({
+      doctorResult: {
+        case: {
+          id: "case-1001",
+          status: "expert_accepted",
+          acceptedExpertId: "expert-001"
+        },
+        timelineItem: {
+          id: "tl-doctor-accept-1",
+          status: "expert_accepted"
+        },
+        duplicate: false
+      }
+    });
     expect(repository.cases.find((item) => item.id === "case-1001")).toMatchObject({
       status: "expert_accepted",
       acceptedExpertId: "expert-001"
