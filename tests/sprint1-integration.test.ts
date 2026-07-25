@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../server/src/app";
+import type { DoctorClient } from "../server/src/integrations/doctor-client";
 import { createRepository } from "../server/src/repositories/memory";
 import { makeCase } from "./helpers/cases";
 
@@ -9,6 +10,23 @@ const internalHeaders = {
 };
 
 describe("Sprint 1 expert integration API", () => {
+  it("uses expert-001 for the local session and seeded expert queue", async () => {
+    const app = buildServer(createRepository(), {
+      doctorClient: successfulDoctorClient()
+    });
+
+    const me = await app.inject({ method: "GET", url: "/api/auth/me" });
+    const workbench = await app.inject({ method: "GET", url: "/api/workbench" });
+
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toMatchObject({
+      expert: { id: "expert-001" }
+    });
+    expect(workbench.json().pendingInvites).toContainEqual(expect.objectContaining({ invitedExpertId: "expert-001" }));
+
+    await app.close();
+  });
+
   it("rejects internal invitation delivery without service token", async () => {
     const app = buildServer(createRepository(), { internalServiceToken: "test-internal-token" });
 
@@ -62,6 +80,69 @@ describe("Sprint 1 expert integration API", () => {
     await app.close();
   });
 
+  it("rejects doctor delivered invitations for a different expert id without queueing them", async () => {
+    const repository = createRepository({ seedCases: [] });
+    const app = buildServer(repository, { internalServiceToken: "test-internal-token" });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: internalHeaders,
+      payload: invitationPayload({
+        caseId: "doctor-case-wrong-expert",
+        invitationId: "doctor-invite-wrong-expert",
+        expertId: "expert-other"
+      })
+    });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "EXPERT_ID_MISMATCH" });
+    expect(repository.invitationReceipts).toHaveLength(0);
+    expect(repository.cases).toHaveLength(0);
+
+    await app.close();
+  });
+
+  it("writes back matching expert-001 actions before updating the local queue", async () => {
+    const repository = createRepository();
+    const app = buildServer(repository, {
+      internalServiceToken: "test-internal-token",
+      doctorClient: {
+        async sendExpertAction(caseId, callback) {
+          expect(caseId).toBe("case-1001");
+          expect(callback.expertId).toBe("expert-001");
+          return {
+            ok: true,
+            status: 200,
+            case: makeCase({
+              id: caseId,
+              status: "expert_accepted",
+              invitedExpertId: "expert-001",
+              acceptedExpertId: "expert-001"
+            })
+          };
+        },
+        async getCase(caseId) {
+          return repository.cases.find((item) => item.id === caseId);
+        },
+        async listCases() {
+          return repository.cases;
+        }
+      }
+    });
+
+    const response = await app.inject({ method: "POST", url: "/api/cases/case-1001/accept" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: "expert_accepted", acceptedExpertId: "expert-001" });
+    expect(repository.cases.find((item) => item.id === "case-1001")).toMatchObject({
+      status: "expert_accepted",
+      acceptedExpertId: "expert-001"
+    });
+
+    await app.close();
+  });
+
   it("does not update local queue state when doctor action callback fails", async () => {
     const repository = createRepository({ seedCases: [makeCase({ id: "case-callback-fail" })] });
     const app = buildServer(repository, {
@@ -81,8 +162,8 @@ describe("Sprint 1 expert integration API", () => {
 
     const response = await app.inject({ method: "POST", url: "/api/cases/case-callback-fail/accept" });
 
-    expect(response.statusCode).toBe(502);
-    expect(response.json()).toMatchObject({ code: "DOCTOR_CALLBACK_FAILED" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: "DOCTOR_CALLBACK_UNAVAILABLE" });
     expect(repository.cases.find((item) => item.id === "case-callback-fail")?.status).toBe("expert_invited");
 
     await app.close();
@@ -127,6 +208,36 @@ describe("Sprint 1 expert integration API", () => {
 
     await app.close();
   });
+
+  it("returns 503 and keeps the queue unchanged when doctor API base URL is missing", async () => {
+    const repository = createRepository({ seedCases: [makeCase({ id: "case-missing-base-url" })] });
+    const app = withEnv({ DOCTOR_API_BASE_URL: undefined, X_INTERNAL_SERVICE_TOKEN: "test-internal-token" }, () =>
+      buildServer(repository)
+    );
+
+    const response = await app.inject({ method: "POST", url: "/api/cases/case-missing-base-url/accept" });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: "DOCTOR_CALLBACK_UNAVAILABLE" });
+    expect(repository.cases.find((item) => item.id === "case-missing-base-url")?.status).toBe("expert_invited");
+
+    await app.close();
+  });
+
+  it("returns 503 and keeps the queue unchanged when the internal service token is missing", async () => {
+    const repository = createRepository({ seedCases: [makeCase({ id: "case-missing-token" })] });
+    const app = withEnv({ DOCTOR_API_BASE_URL: "http://127.0.0.1:4101", X_INTERNAL_SERVICE_TOKEN: undefined }, () =>
+      buildServer(repository)
+    );
+
+    const response = await app.inject({ method: "POST", url: "/api/cases/case-missing-token/accept" });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: "DOCTOR_CALLBACK_UNAVAILABLE" });
+    expect(repository.cases.find((item) => item.id === "case-missing-token")?.status).toBe("expert_invited");
+
+    await app.close();
+  });
 });
 
 function invitationPayload(overrides: Partial<ReturnType<typeof invitationPayload>> = {}) {
@@ -134,7 +245,7 @@ function invitationPayload(overrides: Partial<ReturnType<typeof invitationPayloa
     invitationId: "doctor-invite-1001",
     caseId: "doctor-case-1001",
     caseNo: "MC-QY-20260724-1001",
-    expertId: "expert-1",
+    expertId: "expert-001",
     priority: "urgent" as const,
     patient: {
       name: "赵某",
@@ -157,4 +268,42 @@ function invitationPayload(overrides: Partial<ReturnType<typeof invitationPayloa
     invitedAt: "2026-07-24T09:15:00+08:00",
     ...overrides
   };
+}
+
+function successfulDoctorClient(): DoctorClient {
+  return {
+    async sendExpertAction(caseId, _callback) {
+      return { ok: true, status: 200, case: makeCase({ id: caseId }) };
+    },
+    async getCase(caseId) {
+      return makeCase({ id: caseId });
+    },
+    async listCases() {
+      return [];
+    }
+  };
+}
+
+function withEnv<T>(values: Record<string, string | undefined>, callback: () => T): T {
+  const original = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+
+  try {
+    return callback();
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
 }

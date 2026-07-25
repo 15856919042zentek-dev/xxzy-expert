@@ -1,10 +1,13 @@
-import type { ConsultationCase, ExpertActionCallback } from "../domain/contracts.js";
+import { z } from "zod";
+import type { ConsultationCase, ExpertActionCallback, TimelineItem } from "../domain/contracts.js";
 
 export interface DoctorActionResult {
   ok: boolean;
   status: number;
   errorCode?: string | undefined;
   case?: ConsultationCase | undefined;
+  timelineItem?: TimelineItem | undefined;
+  duplicate?: boolean | undefined;
 }
 
 export interface DoctorClient {
@@ -16,13 +19,13 @@ export interface DoctorClient {
 export function createDoctorClient(options: {
   baseUrl?: string | undefined;
   internalServiceToken?: string | undefined;
-  fallbackCases: () => ConsultationCase[];
 }): DoctorClient {
-  if (!options.baseUrl) {
-    return createLocalDoctorClient(options.fallbackCases);
+  if (!options.baseUrl || !options.internalServiceToken) {
+    return createUnavailableDoctorClient();
   }
 
   const baseUrl = options.baseUrl.replace(/\/$/, "");
+  const internalServiceToken = options.internalServiceToken;
 
   return {
     async sendExpertAction(caseId, callback, idempotencyKey) {
@@ -31,7 +34,7 @@ export function createDoctorClient(options: {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-internal-service-token": options.internalServiceToken ?? "",
+            "x-internal-service-token": internalServiceToken,
             "x-idempotency-key": idempotencyKey
           },
           body: JSON.stringify(callback)
@@ -41,8 +44,20 @@ export function createDoctorClient(options: {
           return { ok: false, status: response.status, errorCode: "DOCTOR_API_REJECTED" };
         }
 
-        const body = (await response.json()) as { case?: ConsultationCase };
-        return { ok: true, status: response.status, case: body.case };
+        const body = await response.json();
+        const callbackResponse = expertActionCallbackResponseSchema.safeParse(body);
+
+        if (!callbackResponse.success || callbackResponse.data.case.id !== caseId) {
+          return { ok: false, status: 502, errorCode: "DOCTOR_API_INVALID_RESPONSE" };
+        }
+
+        return {
+          ok: true,
+          status: response.status,
+          case: callbackResponse.data.case as unknown as ConsultationCase,
+          timelineItem: callbackResponse.data.timelineItem as unknown as TimelineItem,
+          duplicate: callbackResponse.data.duplicate
+        };
       } catch {
         return { ok: false, status: 503, errorCode: "DOCTOR_API_UNAVAILABLE" };
       }
@@ -51,7 +66,7 @@ export function createDoctorClient(options: {
       try {
         const response = await fetch(`${baseUrl}/api/internal/cases/${caseId}`, {
           headers: {
-            "x-internal-service-token": options.internalServiceToken ?? ""
+            "x-internal-service-token": internalServiceToken
           }
         });
 
@@ -70,7 +85,7 @@ export function createDoctorClient(options: {
         const search = status ? `?status=${encodeURIComponent(status)}` : "";
         const response = await fetch(`${baseUrl}/api/internal/cases${search}`, {
           headers: {
-            "x-internal-service-token": options.internalServiceToken ?? ""
+            "x-internal-service-token": internalServiceToken
           }
         });
 
@@ -87,16 +102,31 @@ export function createDoctorClient(options: {
   };
 }
 
-function createLocalDoctorClient(fallbackCases: () => ConsultationCase[]): DoctorClient {
+const timelineItemSchema = z.object({
+  id: z.string(),
+  status: z.string(),
+  label: z.string(),
+  actorRole: z.string(),
+  actorName: z.string(),
+  at: z.string()
+});
+
+const expertActionCallbackResponseSchema = z.object({
+  case: z.object({ id: z.string() }).passthrough(),
+  timelineItem: timelineItemSchema.passthrough(),
+  duplicate: z.boolean()
+});
+
+function createUnavailableDoctorClient(): DoctorClient {
   return {
-    async sendExpertAction(_caseId, _callback) {
-      return { ok: true, status: 200 };
+    async sendExpertAction() {
+      return { ok: false, status: 503, errorCode: "DOCTOR_API_CONFIG_MISSING" };
     },
-    async getCase(caseId) {
-      return fallbackCases().find((item) => item.id === caseId);
+    async getCase() {
+      return undefined;
     },
-    async listCases(status) {
-      return status ? fallbackCases().filter((item) => item.status === status) : fallbackCases();
+    async listCases() {
+      return [];
     }
   };
 }

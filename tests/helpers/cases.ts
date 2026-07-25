@@ -19,7 +19,7 @@ export function makeCase(overrides: Partial<ConsultationCase> = {}): Consultatio
     department: "全科医学科",
     chiefComplaint: "头晕乏力 3 天，血压波动。",
     consultationPurpose: "请专家协助评估慢病控制与后续处置建议。",
-    invitedExpertId: "expert-1",
+    invitedExpertId: "expert-001",
     attachments: [
       {
         id: "att-1",

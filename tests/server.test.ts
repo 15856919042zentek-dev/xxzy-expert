@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../server/src/app";
+import type { DoctorClient } from "../server/src/integrations/doctor-client";
 
 describe("expert backend API", () => {
   it("returns the expert session and doctor-pushed invite queue", async () => {
@@ -28,7 +29,7 @@ describe("expert backend API", () => {
   });
 
   it("supports expert pre-review and appointment confirmation without meeting fields", async () => {
-    const app = buildServer();
+    const app = buildServer(undefined, { doctorClient: localSuccessDoctorClient });
 
     const accept = await app.inject({ method: "POST", url: "/api/cases/case-1001/accept" });
     expect(accept.statusCode).toBe(200);
@@ -56,3 +57,15 @@ describe("expert backend API", () => {
     await app.close();
   });
 });
+
+const localSuccessDoctorClient: DoctorClient = {
+  async sendExpertAction() {
+    return { ok: true, status: 200 };
+  },
+  async getCase() {
+    return undefined;
+  },
+  async listCases() {
+    return [];
+  }
+};

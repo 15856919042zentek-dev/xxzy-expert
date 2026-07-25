@@ -29,7 +29,7 @@ Page({
     wx.showToast({ title: "已绑定邀约" });
   },
   async submitProfile() {
-    const expertId = this.data.expert?.id ?? "expert-1";
+    const expertId = this.data.expert?.id ?? "expert-001";
     const expert = await submitExpertProfile(expertId, {
       hospital: this.data.hospital,
       department: this.data.department,

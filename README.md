@@ -12,7 +12,9 @@
 - 工作台展示医生直接推送的待处理邀约队列。
 - 接收医生端后端 `POST /api/internal/invitations` 投递的专家邀约。
 - 专家预审、预约确认、提交建议时，先回写医生端后端 `POST /api/internal/cases/:id/expert-actions`，成功后再更新本端队列状态。
-- 对齐 planner commit `7b483d3` 中 `planner/API_CONTRACT_V1.md` 的字段、状态和 Sprint 1 服务间接口。
+- 对齐 planner commit `1b7275b` 中 `planner/API_CONTRACT_V1.md` 的字段、状态和 Sprint 1 服务间接口。
+- 本地专家会话和病例 fixture 固定使用 `expert-001`，与运营专家目录和医生端邀约保持一致。
+- `DOCTOR_API_BASE_URL` 或 `X_INTERNAL_SERVICE_TOKEN` 缺失时，专家动作返回 `503 DOCTOR_CALLBACK_UNAVAILABLE`，本端队列不做成功型 fallback 更新。
 
 ## 不做范围
 
@@ -65,6 +67,17 @@ EXPERT_API_PORT=4102
 X_INTERNAL_SERVICE_TOKEN=replace-with-local-random-value
 ```
 
+服务端启动时会显式读取仓库根目录的 `.env.local`。真实联调令牌只放本地 `.env.local` 或 CI Secret，不提交入库。
+
+无 AppID 本地小程序模拟器校验：
+
+```bash
+npm run typecheck
+npm run mp:preview
+```
+
+`npm run typecheck` 会构建/检查小程序 TypeScript；`npm run mp:preview` 在未配置 `WECHAT_MINIPROGRAM_APPID` 或私钥时会给出缺失提示并以 0 退出。微信开发者工具本地模拟器打开本项目时，工作台、会诊详情和接受邀约动作均通过 `http://127.0.0.1:4102` 调用专家端后端。
+
 ## 小程序调试条件
 
 - 需要确认正式或测试 `appid`；当前 `project.config.json` 使用 `touristappid` 占位。
@@ -96,3 +109,5 @@ X_INTERNAL_SERVICE_TOKEN=replace-with-local-random-value
 - `POST /api/internal/cases/:id/expert-actions`
 - `GET /api/internal/cases/:id`
 - `GET /api/internal/cases`
+
+其中专家动作回写必须收到医生端 `{ case, timelineItem, duplicate }` 成功响应，且 `case.id` 与动作病例一致，才会更新本端状态。

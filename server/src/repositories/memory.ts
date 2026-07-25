@@ -19,7 +19,7 @@ interface CreateRepositoryOptions {
 
 export function createRepository(options: CreateRepositoryOptions = {}): ExpertRepository {
   const expert: ExpertProfile = {
-    id: "expert-1",
+    id: "expert-001",
     name: "王明远",
     mobileMasked: "139****5678",
     hospital: "安徽省中医院",
@@ -35,7 +35,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
 
   return {
     session: {
-      id: "session-expert-1",
+      id: "session-expert-001",
       role: "expert",
       token: "dev-expert-session-token",
       expert
@@ -72,7 +72,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
         department: "全科医学科",
         chiefComplaint: "头晕乏力 3 天，血压波动，空腹血糖偏高。",
         consultationPurpose: "请专家协助评估慢病控制情况，并给出会诊后处置建议。",
-        invitedExpertId: "expert-1",
+        invitedExpertId: "expert-001",
         attachments: [
           {
             id: "att-1001",
@@ -129,8 +129,8 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
         department: "心血管内科",
         chiefComplaint: "胸闷间断发作一周。",
         consultationPurpose: "请专家给出会诊后用药和随访建议。",
-        invitedExpertId: "expert-1",
-        acceptedExpertId: "expert-1",
+        invitedExpertId: "expert-001",
+        acceptedExpertId: "expert-001",
         attachments: [
           {
             id: "att-2001",
@@ -154,7 +154,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
           id: "appt-case-1002",
           scheduledAt: "2026-07-24T15:00:00+08:00",
           confirmedByDoctorId: "doctor-2",
-          confirmedByExpertId: "expert-1",
+          confirmedByExpertId: "expert-001",
           preparationNote: "请医生准备近期心电图和用药清单"
         },
         timeline: [

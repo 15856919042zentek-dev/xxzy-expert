@@ -72,14 +72,12 @@ export interface BuildServerOptions {
 
 export function buildServer(repository: ExpertRepository = createRepository(), options: BuildServerOptions = {}) {
   const app = Fastify({ logger: false });
-  const internalServiceToken =
-    options.internalServiceToken ?? process.env.X_INTERNAL_SERVICE_TOKEN ?? "dev-internal-service-token";
+  const internalServiceToken = options.internalServiceToken ?? process.env.X_INTERNAL_SERVICE_TOKEN;
   const doctorClient =
     options.doctorClient ??
     createDoctorClient({
       baseUrl: process.env.DOCTOR_API_BASE_URL,
-      internalServiceToken,
-      fallbackCases: () => repository.cases
+      internalServiceToken
     });
 
   void app.register(cors, {
@@ -119,6 +117,13 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     }
 
     const delivery = invitationDeliverySchema.parse(request.body) as ExpertInvitationDelivery;
+    if (delivery.expertId !== repository.session.expert.id) {
+      return reply.code(409).send({
+        code: "EXPERT_ID_MISMATCH",
+        message: "Invitation expertId does not match the current expert session"
+      });
+    }
+
     const existingReceipt = repository.invitationReceipts.find(
       (item) => item.idempotencyKey === internalRequest.idempotencyKey && item.invitationId === delivery.invitationId
     );
@@ -326,7 +331,18 @@ type InternalValidationResult =
   | { ok: true; idempotencyKey: string }
   | { ok: false; status: number; body: { code: string; message: string } };
 
-function validateInternalRequest(headers: IncomingHttpHeaders, internalServiceToken: string): InternalValidationResult {
+function validateInternalRequest(headers: IncomingHttpHeaders, internalServiceToken: string | undefined): InternalValidationResult {
+  if (!internalServiceToken) {
+    return {
+      ok: false,
+      status: 503,
+      body: {
+        code: "INTERNAL_TOKEN_NOT_CONFIGURED",
+        message: "Internal service token is not configured"
+      }
+    };
+  }
+
   if (getHeader(headers, "x-internal-service-token") !== internalServiceToken) {
     return {
       ok: false,
@@ -405,6 +421,17 @@ async function commitExpertAction(
     return undefined;
   }
 
+  if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
+    return {
+      ok: false as const,
+      status: 409,
+      body: {
+        code: "EXPERT_ID_MISMATCH",
+        message: "Case expertId does not match the current expert session"
+      }
+    };
+  }
+
   let nextCase: ConsultationCase;
   try {
     nextCase = applyExpertAction(current, action);
@@ -424,12 +451,15 @@ async function commitExpertAction(
   const doctorResult = await doctorClient.sendExpertAction(current.id, callback, actionId);
 
   if (!doctorResult.ok) {
+    const unavailable = isDoctorCallbackUnavailable(doctorResult);
     return {
       ok: false as const,
-      status: 502,
+      status: unavailable ? 503 : 502,
       body: {
-        code: "DOCTOR_CALLBACK_FAILED",
-        message: "Doctor API did not accept the expert action",
+        code: unavailable ? "DOCTOR_CALLBACK_UNAVAILABLE" : "DOCTOR_CALLBACK_FAILED",
+        message: unavailable
+          ? "Doctor API is not configured or unavailable"
+          : "Doctor API did not accept the expert action",
         upstreamStatus: doctorResult.status,
         upstreamCode: doctorResult.errorCode
       }
@@ -442,6 +472,14 @@ async function commitExpertAction(
     ok: true as const,
     caseItem: repository.cases[index]
   };
+}
+
+function isDoctorCallbackUnavailable(doctorResult: { status: number; errorCode?: string | undefined }) {
+  return (
+    doctorResult.status === 503 ||
+    doctorResult.errorCode === "DOCTOR_API_CONFIG_MISSING" ||
+    doctorResult.errorCode === "DOCTOR_API_UNAVAILABLE"
+  );
 }
 
 function createActionId(caseId: string, actionType: ExpertAction["type"]) {
