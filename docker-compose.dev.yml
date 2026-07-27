@@ -1,0 +1,21 @@
+services:
+  expert-postgres:
+    image: docker.m.daocloud.io/library/postgres@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    container_name: xxzy-expert-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: xxzy_expert
+      POSTGRES_USER: xxzy_expert
+      POSTGRES_PASSWORD: xxzy_expert_dev_password
+    ports:
+      - "5435:5432"
+    volumes:
+      - expert_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xxzy_expert -d xxzy_expert"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  expert_postgres_data:

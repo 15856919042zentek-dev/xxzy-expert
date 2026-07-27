@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("EXPERT_DATABASE_URL")
+}
+
+model ExpertSession {
+  id         String   @id
+  expertId   String   @unique
+  role       String
+  token      String
+  expertJson Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model ExpertInvitation {
+  id           String   @id
+  inviteCode   String   @unique
+  expertName   String
+  mobileMasked String
+  source       String
+  status       String
+  expiresAt    DateTime
+  payloadJson  Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model OnboardingDraft {
+  id          String   @id @default(cuid())
+  expertId    String   @unique
+  profileJson Json
+  status      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model InvitationQueueItem {
+  id           String   @id
+  caseId       String   @unique
+  invitationId String
+  expertId     String
+  status       String
+  priority     String
+  caseJson     Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model InvitationReceipt {
+  id             String   @id @default(cuid())
+  idempotencyKey String
+  invitationId   String
+  queueItemId    String
+  caseId         String
+  status         String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([idempotencyKey, invitationId])
+}
+
+model ExpertActionReceipt {
+  id                 String   @id @default(cuid())
+  actionId           String   @unique
+  idempotencyKey     String?
+  caseId             String
+  actionType         String
+  expertId           String
+  status             String
+  doctorResponseJson Json
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model WorkbenchState {
+  expertId    String   @id
+  summaryJson Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

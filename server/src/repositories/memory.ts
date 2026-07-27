@@ -1,16 +1,53 @@
 import type {
   ConsultationCase,
+  ExpertActionType,
   ExpertInvitation,
   ExpertInvitationReceipt,
   ExpertProfile,
   ExpertSession
 } from "../domain/contracts.js";
+import type { WorkbenchSummary } from "../domain/workflow.js";
+
+export interface OnboardingDraftRecord {
+  expertId: string;
+  profile: Partial<ExpertProfile>;
+  status: ExpertProfile["status"];
+  idempotencyKey?: string | undefined;
+  updatedAt: string;
+}
+
+export interface ExpertActionReceiptRecord {
+  actionId: string;
+  idempotencyKey?: string | undefined;
+  caseId: string;
+  actionType: ExpertActionType;
+  expertId: string;
+  status: "accepted";
+  doctorResult: unknown;
+  createdAt: string;
+}
+
+export interface WorkbenchStateRecord {
+  expertId: string;
+  summary: WorkbenchSummary;
+  updatedAt: string;
+}
 
 export interface ExpertRepository {
   session: ExpertSession;
   invitations: ExpertInvitation[];
   cases: ConsultationCase[];
   invitationReceipts: Array<ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string }>;
+  onboardingDrafts: OnboardingDraftRecord[];
+  actionReceipts: ExpertActionReceiptRecord[];
+  workbenchState?: WorkbenchStateRecord | undefined;
+  saveSession(): Promise<void>;
+  upsertInvitation(invitation: ExpertInvitation): Promise<void>;
+  upsertOnboardingDraft(draft: Omit<OnboardingDraftRecord, "updatedAt">): Promise<void>;
+  upsertCase(caseItem: ConsultationCase, meta?: { invitationId?: string | undefined; queueItemId?: string | undefined }): Promise<void>;
+  recordInvitationReceipt(receipt: ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string }): Promise<void>;
+  recordActionReceipt(receipt: Omit<ExpertActionReceiptRecord, "createdAt">): Promise<void>;
+  saveWorkbenchState(summary: WorkbenchSummary): Promise<void>;
 }
 
 interface CreateRepositoryOptions {
@@ -33,7 +70,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
     serviceStatus: "available"
   };
 
-  return {
+  const repository: ExpertRepository = {
     session: {
       id: "session-expert-001",
       role: "expert",
@@ -52,6 +89,8 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
       }
     ],
     invitationReceipts: [],
+    onboardingDrafts: [],
+    actionReceipts: [],
     cases: options.seedCases ?? [
       {
         id: "case-1001",
@@ -176,6 +215,68 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
           }
         ]
       }
-    ]
+    ],
+    async saveSession() {
+      return Promise.resolve();
+    },
+    async upsertInvitation(invitation) {
+      const index = repository.invitations.findIndex((item) => item.id === invitation.id || item.inviteCode === invitation.inviteCode);
+      if (index === -1) {
+        repository.invitations.push(invitation);
+      } else {
+        repository.invitations[index] = invitation;
+      }
+    },
+    async upsertOnboardingDraft(draft) {
+      const record: OnboardingDraftRecord = {
+        ...draft,
+        updatedAt: new Date().toISOString()
+      };
+      const index = repository.onboardingDrafts.findIndex((item) => item.expertId === draft.expertId);
+      if (index === -1) {
+        repository.onboardingDrafts.push(record);
+      } else {
+        repository.onboardingDrafts[index] = record;
+      }
+    },
+    async upsertCase(caseItem) {
+      const index = repository.cases.findIndex((item) => item.id === caseItem.id);
+      if (index === -1) {
+        repository.cases.push(caseItem);
+      } else {
+        repository.cases[index] = caseItem;
+      }
+    },
+    async recordInvitationReceipt(receipt) {
+      const index = repository.invitationReceipts.findIndex(
+        (item) => item.idempotencyKey === receipt.idempotencyKey && item.invitationId === receipt.invitationId
+      );
+      if (index === -1) {
+        repository.invitationReceipts.push(receipt);
+      } else {
+        repository.invitationReceipts[index] = receipt;
+      }
+    },
+    async recordActionReceipt(receipt) {
+      const record: ExpertActionReceiptRecord = {
+        ...receipt,
+        createdAt: new Date().toISOString()
+      };
+      const index = repository.actionReceipts.findIndex((item) => item.actionId === receipt.actionId);
+      if (index === -1) {
+        repository.actionReceipts.push(record);
+      } else {
+        repository.actionReceipts[index] = record;
+      }
+    },
+    async saveWorkbenchState(summary) {
+      repository.workbenchState = {
+        expertId: repository.session.expert.id,
+        summary,
+        updatedAt: new Date().toISOString()
+      };
+    }
   };
+
+  return repository;
 }

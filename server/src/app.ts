@@ -9,6 +9,7 @@ import type {
   ExpertInvitationReceipt
 } from "./domain/contracts.js";
 import { applyExpertAction, summarizeWorkbench, type ExpertAction } from "./domain/workflow.js";
+import { createAdminClient, type AdminClient, type AdminClientResult } from "./integrations/admin-client.js";
 import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
@@ -68,6 +69,7 @@ const invitationDeliverySchema = z.object({
 export interface BuildServerOptions {
   internalServiceToken?: string;
   doctorClient?: DoctorClient;
+  adminClient?: AdminClient;
 }
 
 export function buildServer(repository: ExpertRepository = createRepository(), options: BuildServerOptions = {}) {
@@ -77,6 +79,12 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     options.doctorClient ??
     createDoctorClient({
       baseUrl: process.env.DOCTOR_API_BASE_URL,
+      internalServiceToken
+    });
+  const adminClient =
+    options.adminClient ??
+    createAdminClient({
+      baseUrl: process.env.ADMIN_API_BASE_URL,
       internalServiceToken
     });
 
@@ -105,10 +113,16 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     expert: repository.session.expert
   }));
 
-  app.get("/api/workbench", async () => ({
-    expert: repository.session.expert,
-    ...summarizeWorkbench(repository.cases)
-  }));
+  app.get("/api/workbench", async () => {
+    await refreshAdminOnboardingStatus(repository, adminClient);
+    const summary = summarizeWorkbench(repository.cases);
+    await repository.saveWorkbenchState(summary);
+
+    return {
+      expert: repository.session.expert,
+      ...summary
+    };
+  });
 
   app.post("/api/internal/invitations", async (request, reply) => {
     const internalRequest = validateInternalRequest(request.headers, internalServiceToken);
@@ -144,10 +158,13 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       invitationId: delivery.invitationId
     };
 
-    repository.invitationReceipts.push(receipt);
+    await repository.recordInvitationReceipt(receipt);
 
     if (!repository.cases.some((item) => item.id === delivery.caseId)) {
-      repository.cases.push(createCaseFromInvitationDelivery(delivery));
+      await repository.upsertCase(createCaseFromInvitationDelivery(delivery), {
+        invitationId: delivery.invitationId,
+        queueItemId: receipt.queueItemId
+      });
     }
 
     return reply.code(201).send({
@@ -170,14 +187,20 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
   app.post("/api/expert-invitations/:code/claim", async (request, reply) => {
     const { code } = z.object({ code: z.string() }).parse(request.params);
-    const invitation = repository.invitations.find((item) => item.inviteCode === code);
+    const idempotencyKey = getHeader(request.headers, "x-idempotency-key") ?? createActionId(code, "accept");
+    const adminResult = await adminClient.claimInvitation(code, repository.session.expert.id, idempotencyKey);
 
-    if (!invitation) {
-      return reply.code(404).send({ message: "Invitation not found" });
+    if (!adminResult.ok || !adminResult.data) {
+      return reply.code(adminResult.status).send(adminErrorBody("ADMIN_INVITATION_CLAIM_FAILED", adminResult));
     }
 
-    invitation.status = "claimed";
-    repository.session.expert.status = "profile_submitted";
+    const { invitation, expert } = adminResult.data;
+    await repository.upsertInvitation(invitation);
+    repository.session.expert = {
+      ...repository.session.expert,
+      ...expert
+    };
+    await repository.saveSession();
 
     return {
       invitation,
@@ -192,11 +215,25 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     }
 
     const body = profileSchema.parse(request.body);
+    const idempotencyKey = getHeader(request.headers, "x-idempotency-key") ?? createActionId(id, "submit_opinion");
+    const adminResult = await adminClient.submitOnboardingProfile(id, body, idempotencyKey);
+
+    if (!adminResult.ok || !adminResult.data) {
+      return reply.code(adminResult.status).send(adminErrorBody("ADMIN_PROFILE_SYNC_FAILED", adminResult));
+    }
+
     repository.session.expert = {
       ...repository.session.expert,
       ...body,
-      status: "under_review"
+      ...adminResult.data
     };
+    await repository.upsertOnboardingDraft({
+      expertId: id,
+      profile: body,
+      status: repository.session.expert.status,
+      idempotencyKey
+    });
+    await repository.saveSession();
 
     return repository.session.expert;
   });
@@ -325,6 +362,29 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   return app;
+}
+
+async function refreshAdminOnboardingStatus(repository: ExpertRepository, adminClient: AdminClient) {
+  const adminResult = await adminClient.getOnboardingStatus(repository.session.expert.id);
+  if (!adminResult.ok || !adminResult.data) {
+    return;
+  }
+
+  repository.session.expert = {
+    ...repository.session.expert,
+    status: adminResult.data.status,
+    serviceStatus: adminResult.data.serviceStatus
+  };
+  await repository.saveSession();
+}
+
+function adminErrorBody(code: string, result: AdminClientResult<unknown>) {
+  return {
+    code,
+    message: "Admin API did not accept the expert onboarding request",
+    upstreamStatus: result.status,
+    upstreamCode: result.errorCode
+  };
 }
 
 type InternalValidationResult =
@@ -473,6 +533,16 @@ async function commitExpertAction(
     timelineItem: doctorResult.timelineItem ?? storedCase.timeline[storedCase.timeline.length - 1],
     duplicate: doctorResult.duplicate ?? false
   };
+  await repository.upsertCase(storedCase);
+  await repository.recordActionReceipt({
+    actionId,
+    idempotencyKey: actionId,
+    caseId: storedCase.id,
+    actionType: action.type,
+    expertId: repository.session.expert.id,
+    status: "accepted",
+    doctorResult: doctorCallbackResponse
+  });
 
   return {
     ok: true as const,

@@ -19,8 +19,8 @@ export interface ExpertProfile {
   department: string;
   title: string;
   specialties: string[];
-  hometownTag?: string;
-  licenseNoMasked?: string;
+  hometownTag?: string | undefined;
+  licenseNoMasked?: string | undefined;
   status: ExpertOnboardingStatus;
   availableSlots: string[];
   serviceStatus: "available" | "busy" | "offline" | "paused";
