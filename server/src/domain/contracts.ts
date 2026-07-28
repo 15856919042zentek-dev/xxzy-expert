@@ -29,6 +29,7 @@ export interface ExpertProfile {
 export interface ExpertInvitation {
   id: ID;
   inviteCode: string;
+  expertId: ID;
   expertName: string;
   mobileMasked: string;
   source: string;

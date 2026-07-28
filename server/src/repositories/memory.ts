@@ -81,6 +81,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
       {
         id: "inv-1001",
         inviteCode: "QYXY-2026",
+        expertId: "expert-001",
         expertName: "王明远",
         mobileMasked: "139****5678",
         source: "漆园英贤专家入驻",

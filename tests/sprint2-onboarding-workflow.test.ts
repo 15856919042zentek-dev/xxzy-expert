@@ -17,6 +17,7 @@ describe("Sprint 2 expert onboarding and persistence workflow", () => {
               invitation: {
               id: "admin-invite-001",
               inviteCode,
+              expertId: "expert-001",
               expertName: "王明远",
               mobileMasked: "139****5678",
               source: "运营端入驻邀约",
@@ -48,7 +49,7 @@ describe("Sprint 2 expert onboarding and persistence workflow", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
-      invitation: { id: "admin-invite-001", status: "claimed" },
+      invitation: { id: "admin-invite-001", expertId: "expert-001", status: "claimed" },
       expert: { id: "expert-001", status: "invited", serviceStatus: "paused" }
     });
     expect(repository.session.expert).toMatchObject({ status: "invited", serviceStatus: "paused" });

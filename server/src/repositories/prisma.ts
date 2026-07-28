@@ -25,15 +25,19 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
       expert: session.expertJson as unknown as ExpertRepository["session"]["expert"]
     };
   }
-  repository.invitations = invitations.map((item) => ({
-    id: item.id,
-    inviteCode: item.inviteCode,
-    expertName: item.expertName,
-    mobileMasked: item.mobileMasked,
-    source: item.source,
-    status: item.status as ExpertInvitation["status"],
-    expiresAt: item.expiresAt.toISOString()
-  }));
+  repository.invitations = invitations.map((item) => {
+    const payload = item.payloadJson as Partial<ExpertInvitation> | null;
+    return {
+      id: item.id,
+      inviteCode: item.inviteCode,
+      expertId: payload?.expertId ?? repository.session.expert.id,
+      expertName: item.expertName,
+      mobileMasked: item.mobileMasked,
+      source: item.source,
+      status: item.status as ExpertInvitation["status"],
+      expiresAt: item.expiresAt.toISOString()
+    };
+  });
   repository.invitationReceipts = invitationReceipts.map((item) => ({
     queueItemId: item.queueItemId,
     caseId: item.caseId,

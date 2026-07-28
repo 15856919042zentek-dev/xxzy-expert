@@ -178,6 +178,7 @@ const expertProfileSchema = z.object({
 const expertInvitationSchema = z.object({
   id: z.string(),
   inviteCode: z.string(),
+  expertId: z.string(),
   expertName: z.string(),
   mobileMasked: z.string(),
   source: z.string(),
