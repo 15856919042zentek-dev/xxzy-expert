@@ -212,6 +212,58 @@ describe("Sprint 1 expert integration API", () => {
     await app.close();
   });
 
+  it("replays an accepted expert action without calling the doctor service again", async () => {
+    const repository = createRepository({ seedCases: [makeCase({ id: "case-action-replay" })] });
+    let callbacks = 0;
+    const app = buildServer(repository, {
+      doctorClient: {
+        async sendExpertAction(caseId) {
+          callbacks += 1;
+          return {
+            ok: true,
+            status: 200,
+            case: makeCase({
+              id: caseId,
+              status: "expert_accepted",
+              invitedExpertId: "expert-001",
+              acceptedExpertId: "expert-001"
+            }),
+            timelineItem: {
+              id: "tl-action-replay",
+              status: "expert_accepted",
+              label: "专家已接受邀约",
+              actorRole: "expert",
+              actorName: "王明远",
+              at: "2026-07-24T10:00:00+08:00"
+            },
+            duplicate: false
+          };
+        },
+        async getCase(caseId) {
+          return repository.cases.find((item) => item.id === caseId);
+        },
+        async listCases() {
+          return repository.cases;
+        }
+      }
+    });
+    const headers = { "x-idempotency-key": "expert-accept-replay-key" };
+
+    const first = await app.inject({ method: "POST", url: "/api/cases/case-action-replay/accept", headers });
+    const replayed = await app.inject({ method: "POST", url: "/api/cases/case-action-replay/accept", headers });
+
+    expect(first.statusCode).toBe(200);
+    expect(replayed.statusCode).toBe(200);
+    expect(replayed.json()).toMatchObject({
+      id: "case-action-replay",
+      status: "expert_accepted",
+      doctorResult: { duplicate: true }
+    });
+    expect(callbacks).toBe(1);
+
+    await app.close();
+  });
+
   it("does not update local queue state when doctor action callback fails", async () => {
     const repository = createRepository({ seedCases: [makeCase({ id: "case-callback-fail" })] });
     const app = buildServer(repository, {

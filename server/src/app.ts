@@ -498,6 +498,34 @@ async function commitExpertAction(
     };
   }
 
+  const actionId = getHeader(headers, "x-idempotency-key") ?? createActionId(current.id, action.type);
+  const replay = repository.actionReceipts.find(
+    (receipt) =>
+      receipt.caseId === current.id &&
+      receipt.actionType === action.type &&
+      receipt.idempotencyKey === actionId &&
+      receipt.expertId === repository.session.expert.id
+  );
+  if (replay) {
+    const previousResult = replay.doctorResult as {
+      case?: ConsultationCase;
+      timelineItem?: unknown;
+      duplicate?: boolean;
+    };
+    const storedCase = previousResult.case ?? current;
+    return {
+      ok: true as const,
+      caseItem: {
+        ...storedCase,
+        doctorResult: {
+          ...previousResult,
+          case: storedCase,
+          duplicate: true
+        }
+      }
+    };
+  }
+
   let nextCase: ConsultationCase;
   try {
     nextCase = applyExpertAction(current, action);
@@ -512,7 +540,6 @@ async function commitExpertAction(
     };
   }
 
-  const actionId = getHeader(headers, "x-idempotency-key") ?? createActionId(current.id, action.type);
   const callback = createExpertActionCallback(current, action, actionId);
   const doctorResult = await doctorClient.sendExpertAction(current.id, callback, actionId);
 
