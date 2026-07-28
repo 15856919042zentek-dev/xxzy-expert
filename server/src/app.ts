@@ -216,7 +216,15 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
     const body = profileSchema.parse(request.body);
     const idempotencyKey = getHeader(request.headers, "x-idempotency-key") ?? createActionId(id, "submit_opinion");
-    const adminResult = await adminClient.submitOnboardingProfile(id, body, idempotencyKey);
+    const adminResult = await adminClient.submitOnboardingProfile(
+      id,
+      {
+        name: repository.session.expert.name,
+        mobileMasked: repository.session.expert.mobileMasked,
+        ...body
+      },
+      idempotencyKey
+    );
 
     if (!adminResult.ok || !adminResult.data) {
       return reply.code(adminResult.status).send(adminErrorBody("ADMIN_PROFILE_SYNC_FAILED", adminResult));

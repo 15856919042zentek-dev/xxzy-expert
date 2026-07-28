@@ -67,7 +67,12 @@ describe("Sprint 2 expert onboarding and persistence workflow", () => {
         },
         async submitOnboardingProfile(expertId: string, profile: unknown) {
           expect(expertId).toBe("expert-001");
-          expect(profile).toMatchObject({ hospital: "安徽省中医院", department: "内分泌科" });
+          expect(profile).toMatchObject({
+            name: "王明远",
+            mobileMasked: "139****5678",
+            hospital: "安徽省中医院",
+            department: "内分泌科"
+          });
           return {
             ok: true,
             status: 200,
