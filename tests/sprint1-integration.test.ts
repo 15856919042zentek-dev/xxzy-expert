@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildServer } from "../server/src/app";
+import { buildTestServer as buildServer } from "./helpers/app";
 import type { DoctorClient } from "../server/src/integrations/doctor-client";
 import { createRepository } from "../server/src/repositories/memory";
 import { makeCase } from "./helpers/cases";

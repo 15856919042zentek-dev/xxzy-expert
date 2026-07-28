@@ -13,6 +13,10 @@ export function formatActionError(error: unknown) {
     return "该操作已处理，请刷新后查看最新状态";
   }
 
+  if (statusCode === 401) {
+    return "登录状态已失效，请返回工作台重新登录";
+  }
+
   if (statusCode !== undefined && statusCode >= 500) {
     return "服务暂时不可用，请稍后重试";
   }

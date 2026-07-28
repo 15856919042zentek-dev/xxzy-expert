@@ -1,5 +1,5 @@
 import cors from "@fastify/cors";
-import Fastify from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { IncomingHttpHeaders } from "node:http";
 import type {
@@ -70,11 +70,13 @@ export interface BuildServerOptions {
   internalServiceToken?: string;
   doctorClient?: DoctorClient;
   adminClient?: AdminClient;
+  requireSessionAuth?: boolean;
 }
 
 export function buildServer(repository: ExpertRepository = createRepository(), options: BuildServerOptions = {}) {
   const app = Fastify({ logger: false });
   const internalServiceToken = options.internalServiceToken ?? process.env.X_INTERNAL_SERVICE_TOKEN;
+  const requireSessionAuth = options.requireSessionAuth ?? true;
   const doctorClient =
     options.doctorClient ??
     createDoctorClient({
@@ -92,6 +94,17 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     origin: true
   });
 
+  const expertSessionGuard = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!requireSessionAuth || getHeader(request.headers, "authorization") === `Bearer ${repository.session.token}`) {
+      return;
+    }
+
+    reply.code(401).send({
+      code: "EXPERT_SESSION_REQUIRED",
+      message: "A valid expert session is required"
+    });
+  };
+
   app.get("/health", async () => ({
     ok: true,
     service: "expert-api"
@@ -107,13 +120,13 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     };
   });
 
-  app.get("/api/auth/me", async () => ({
+  app.get("/api/auth/me", { preHandler: expertSessionGuard }, async () => ({
     id: repository.session.id,
     role: repository.session.role,
     expert: repository.session.expert
   }));
 
-  app.get("/api/workbench", async () => {
+  app.get("/api/workbench", { preHandler: expertSessionGuard }, async () => {
     await refreshAdminOnboardingStatus(repository, adminClient);
     const summary = summarizeWorkbench(repository.cases);
     await repository.saveWorkbenchState(summary);
@@ -206,7 +219,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     };
   });
 
-  app.post("/api/experts/:id/profile", async (request, reply) => {
+  app.post("/api/experts/:id/profile", { preHandler: expertSessionGuard }, async (request, reply) => {
     const { id } = z.object({ id: z.string() }).parse(request.params);
     if (id !== repository.session.expert.id) {
       return reply.code(404).send({ message: "Expert not found" });
@@ -244,14 +257,14 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return repository.session.expert;
   });
 
-  app.get("/api/cases", async (request) => {
+  app.get("/api/cases", { preHandler: expertSessionGuard }, async (request) => {
     const query = z.object({ status: z.string().optional() }).parse(request.query);
     const items = query.status ? repository.cases.filter((item) => item.status === query.status) : repository.cases;
 
     return { items };
   });
 
-  app.get("/api/cases/:id", async (request, reply) => {
+  app.get("/api/cases/:id", { preHandler: expertSessionGuard }, async (request, reply) => {
     const { id } = z.object({ id: z.string() }).parse(request.params);
     const caseItem = (await doctorClient.getCase(id)) ?? findCase(repository, request.params);
     if (!caseItem) {
@@ -261,7 +274,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return caseItem;
   });
 
-  app.post("/api/cases/:id/request-more-info", async (request, reply) => {
+  app.post("/api/cases/:id/request-more-info", { preHandler: expertSessionGuard }, async (request, reply) => {
     const action: ExpertAction = {
       type: "request_more_info",
       note: z.object({ note: z.string().min(1) }).parse(request.body).note
@@ -279,7 +292,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/accept", async (request, reply) => {
+  app.post("/api/cases/:id/accept", { preHandler: expertSessionGuard }, async (request, reply) => {
     const result = await commitExpertAction(
       repository,
       doctorClient,
@@ -301,7 +314,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/decline", async (request, reply) => {
+  app.post("/api/cases/:id/decline", { preHandler: expertSessionGuard }, async (request, reply) => {
     const action: ExpertAction = {
       type: "decline",
       reason: z.object({ reason: z.string().min(1) }).parse(request.body).reason
@@ -319,7 +332,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/appointment", async (request, reply) => {
+  app.post("/api/cases/:id/appointment", { preHandler: expertSessionGuard }, async (request, reply) => {
     const body = appointmentSchema.parse(request.body);
     const result = await commitExpertAction(
       repository,
@@ -343,7 +356,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/expert-opinion", async (request, reply) => {
+  app.post("/api/cases/:id/expert-opinion", { preHandler: expertSessionGuard }, async (request, reply) => {
     const opinion = opinionSchema.parse(request.body);
     const result = await commitExpertAction(
       repository,

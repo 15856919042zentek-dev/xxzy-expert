@@ -15,6 +15,10 @@ describe("expert mini-program action feedback", () => {
     expect(formatActionError({ statusCode: 503 })).toBe("服务暂时不可用，请稍后重试");
   });
 
+  it("tells the expert when the local session is no longer valid", () => {
+    expect(formatActionError({ statusCode: 401 })).toBe("登录状态已失效，请返回工作台重新登录");
+  });
+
   it("gives a clear fallback for network errors", () => {
     expect(formatActionError(new Error("request:fail timeout"))).toBe("网络连接失败，请检查网络后重试");
   });
