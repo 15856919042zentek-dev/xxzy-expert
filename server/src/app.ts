@@ -160,12 +160,10 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
     await repository.recordInvitationReceipt(receipt);
 
-    if (!repository.cases.some((item) => item.id === delivery.caseId)) {
-      await repository.upsertCase(createCaseFromInvitationDelivery(delivery), {
-        invitationId: delivery.invitationId,
-        queueItemId: receipt.queueItemId
-      });
-    }
+    await repository.upsertCase(createCaseFromInvitationDelivery(delivery), {
+      invitationId: delivery.invitationId,
+      queueItemId: receipt.queueItemId
+    });
 
     return reply.code(201).send({
       queueItemId: receipt.queueItemId,

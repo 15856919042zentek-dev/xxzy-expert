@@ -80,6 +80,52 @@ describe("Sprint 1 expert integration API", () => {
     await app.close();
   });
 
+  it("restores a case to the pending queue when the doctor resubmits after more information", async () => {
+    const repository = createRepository({ seedCases: [] });
+    const app = buildServer(repository, {
+      internalServiceToken: "test-internal-token",
+      doctorClient: successfulDoctorClient()
+    });
+    const initialDelivery = invitationPayload({ caseId: "doctor-case-resubmit", invitationId: "doctor-invite-initial" });
+
+    await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: { ...internalHeaders, "x-idempotency-key": "invite-initial-key" },
+      payload: initialDelivery
+    });
+    repository.cases[0]!.status = "needs_more_info";
+
+    const resubmitted = await app.inject({
+      method: "POST",
+      url: "/api/internal/invitations",
+      headers: { ...internalHeaders, "x-idempotency-key": "invite-resubmit-key" },
+      payload: invitationPayload({
+        caseId: "doctor-case-resubmit",
+        invitationId: "doctor-invite-resubmit",
+        attachments: [
+          ...initialDelivery.attachments,
+          {
+            id: "att-lab-resubmit",
+            type: "lab_report",
+            name: "补充化验单.pdf",
+            uploadedBy: "doctor-9",
+            uploadedAt: "2026-07-24T10:00:00+08:00"
+          }
+        ]
+      })
+    });
+    const accepted = await app.inject({ method: "POST", url: "/api/cases/doctor-case-resubmit/accept" });
+
+    expect(resubmitted.statusCode).toBe(201);
+    expect(repository.cases.find((item) => item.id === "doctor-case-resubmit")).toMatchObject({
+      status: "expert_invited"
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    await app.close();
+  });
+
   it("rejects doctor delivered invitations for a different expert id without queueing them", async () => {
     const repository = createRepository({ seedCases: [] });
     const app = buildServer(repository, { internalServiceToken: "test-internal-token" });
