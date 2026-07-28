@@ -1,4 +1,11 @@
-<view class="page" wx:if="{{caseItem}}">
+<view class="page">
+  <view wx:if="{{loading}}" class="card state-card">正在加载病例资料...</view>
+  <view wx:if="{{error}}" class="card state-card state-error">
+    <view>{{error}}</view>
+    <button class="secondary-button retry-button" bindtap="retryLoad">重新加载</button>
+  </view>
+
+  <block wx:if="{{caseItem && !loading && !error}}">
   <view class="card detail-head">
     <view>
       <view class="case-no">{{caseItem.caseNo}}</view>
@@ -58,4 +65,5 @@
     <button wx:if="{{caseItem.status === 'expert_accepted'}}" class="primary-button" bindtap="openAppointment">确认预约</button>
     <button wx:if="{{caseItem.status === 'scheduled' || caseItem.status === 'pending_expert_opinion'}}" class="primary-button" bindtap="openOpinion">提交会诊建议</button>
   </view>
+  </block>
 </view>

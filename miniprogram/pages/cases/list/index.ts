@@ -15,22 +15,28 @@ Page({
     ],
     activeFilter: "all" as Filter,
     items: [] as Array<ConsultationCase & { statusText: string }>,
-    loading: true
+    loading: true,
+    error: ""
   },
   onShow() {
     void this.loadCases();
   },
   async loadCases() {
     this.setData({ loading: true });
-    const filter = this.data.activeFilter === "all" ? undefined : this.data.activeFilter;
-    const result = await listCases(filter);
-    this.setData({
-      items: result.items.map((item) => ({
-        ...item,
-        statusText: consultationStatusText(item.status)
-      })),
-      loading: false
-    });
+    try {
+      const filter = this.data.activeFilter === "all" ? undefined : this.data.activeFilter;
+      const result = await listCases(filter);
+      this.setData({
+        items: result.items.map((item) => ({
+          ...item,
+          statusText: consultationStatusText(item.status)
+        })),
+        loading: false,
+        error: ""
+      });
+    } catch {
+      this.setData({ loading: false, error: "会诊列表加载失败，请重试" });
+    }
   },
   changeFilter(event: WechatMiniprogram.BaseEvent) {
     this.setData({ activeFilter: event.currentTarget.dataset.key as Filter });
@@ -50,5 +56,8 @@ Page({
           : `/pages/cases/opinion/index?id=${id}`;
 
     wx.navigateTo({ url });
+  },
+  retryLoad() {
+    void this.loadCases();
   }
 });

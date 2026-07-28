@@ -15,6 +15,6 @@
         placeholder="请医生提前准备的检查单、用药清单或测量记录"
       />
     </view>
-    <button class="primary-button submit" bindtap="submitAppointment">确认会诊预约</button>
+    <button class="primary-button submit" bindtap="submitAppointment" disabled="{{submitting}}">{{submitting ? "正在确认..." : "确认会诊预约"}}</button>
   </view>
 </view>

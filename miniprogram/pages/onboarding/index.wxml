@@ -10,8 +10,8 @@
       <input class="input" value="{{inviteCode}}" bindinput="onCodeInput" placeholder="请输入邀请码" />
     </view>
     <view class="button-row">
-      <button class="secondary-button" bindtap="queryInvitation">查看邀约</button>
-      <button class="primary-button" bindtap="claim">绑定邀约</button>
+      <button class="secondary-button" bindtap="queryInvitation" disabled="{{submitting}}">查看邀约</button>
+      <button class="primary-button" bindtap="claim" disabled="{{submitting}}">{{submitting ? "正在绑定..." : "绑定邀约"}}</button>
     </view>
     <view wx:if="{{invitation}}" class="invite-info">
       <view>{{invitation.expertName}} · {{invitation.mobileMasked}}</view>
@@ -41,6 +41,6 @@
       <view class="label">可接诊时间</view>
       <textarea class="textarea" value="{{availableSlots}}" data-field="availableSlots" bindinput="onFieldInput" />
     </view>
-    <button class="primary-button submit" bindtap="submitProfile">提交入驻资料</button>
+    <button class="primary-button submit" bindtap="submitProfile" disabled="{{submitting}}">{{submitting ? "正在提交..." : "提交入驻资料"}}</button>
   </view>
 </view>

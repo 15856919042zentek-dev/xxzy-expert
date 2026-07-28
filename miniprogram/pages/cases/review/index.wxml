@@ -17,7 +17,7 @@
         bindinput="onNoteInput"
       />
     </view>
-    <button class="secondary-button single" bindtap="handleMoreInfo">要求补充资料</button>
+    <button class="secondary-button single" bindtap="handleMoreInfo" disabled="{{submitting}}">{{submitting ? "正在提交..." : "要求补充资料"}}</button>
   </view>
 
   <view class="card">
@@ -31,8 +31,8 @@
       />
     </view>
     <view class="button-row">
-      <button class="danger-button" bindtap="handleDecline">婉拒邀约</button>
-      <button class="primary-button" bindtap="handleAccept">接受邀约</button>
+      <button class="danger-button" bindtap="handleDecline" disabled="{{submitting}}">婉拒邀约</button>
+      <button class="primary-button" bindtap="handleAccept" disabled="{{submitting}}">{{submitting ? "正在提交..." : "接受邀约"}}</button>
     </view>
   </view>
 </view>

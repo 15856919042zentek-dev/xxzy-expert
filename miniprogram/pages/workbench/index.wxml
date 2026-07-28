@@ -6,7 +6,13 @@
     </view>
   </view>
 
-  <view class="stats">
+  <view wx:if="{{loading}}" class="card state-card">正在加载工作台...</view>
+  <view wx:if="{{error}}" class="card state-card state-error">
+    <view>{{error}}</view>
+    <button class="secondary-button retry-button" bindtap="retryLoad">重新加载</button>
+  </view>
+
+  <view wx:if="{{!loading && !error}}" class="stats">
     <view class="stat-item">
       <view class="stat-value">{{todoCounts.pendingReview}}</view>
       <view class="stat-label">待预审</view>
@@ -21,7 +27,7 @@
     </view>
   </view>
 
-  <view class="card">
+  <view wx:if="{{!loading && !error}}" class="card">
     <view class="section-head">
       <view class="section-title">医生推送的待处理邀约</view>
       <view class="muted">{{pendingInvites.length}} 个</view>
@@ -52,7 +58,7 @@
     </view>
   </view>
 
-  <view class="card">
+  <view wx:if="{{!loading && !error}}" class="card">
     <view class="section-title">快捷入口</view>
     <view class="quick-grid">
       <button class="secondary-button" bindtap="openPendingOpinion">会诊列表</button>

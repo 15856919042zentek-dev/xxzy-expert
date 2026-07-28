@@ -1,12 +1,14 @@
 import { acceptCase, declineCase, getCase, requestMoreInfo } from "../../../services/api";
 import type { ConsultationCase } from "../../../types/contracts";
+import { canStartAction, formatActionError } from "../../../utils/action-feedback";
 
 Page({
   data: {
     id: "",
     caseItem: null as ConsultationCase | null,
     note: "",
-    reason: ""
+    reason: "",
+    submitting: false
   },
   onLoad(options) {
     const id = options["id"];
@@ -29,22 +31,46 @@ Page({
       wx.showToast({ title: "请填写补充资料要求", icon: "none" });
       return;
     }
-    await requestMoreInfo(this.data.id, this.data.note);
-    wx.showToast({ title: "已要求补充资料" });
-    wx.navigateBack();
+    if (!canStartAction(this.data.submitting)) return;
+    this.setData({ submitting: true });
+    try {
+      await requestMoreInfo(this.data.id, this.data.note);
+      wx.showToast({ title: "已要求补充资料" });
+      wx.navigateBack();
+    } catch (error) {
+      wx.showToast({ title: formatActionError(error), icon: "none" });
+    } finally {
+      this.setData({ submitting: false });
+    }
   },
   async handleAccept() {
-    await acceptCase(this.data.id);
-    wx.showToast({ title: "已接受邀约" });
-    wx.navigateTo({ url: `/pages/cases/appointment/index?id=${this.data.id}` });
+    if (!canStartAction(this.data.submitting)) return;
+    this.setData({ submitting: true });
+    try {
+      await acceptCase(this.data.id);
+      wx.showToast({ title: "已接受邀约" });
+      wx.navigateTo({ url: `/pages/cases/appointment/index?id=${this.data.id}` });
+    } catch (error) {
+      wx.showToast({ title: formatActionError(error), icon: "none" });
+    } finally {
+      this.setData({ submitting: false });
+    }
   },
   async handleDecline() {
     if (!this.data.reason.trim()) {
       wx.showToast({ title: "请填写婉拒原因", icon: "none" });
       return;
     }
-    await declineCase(this.data.id, this.data.reason);
-    wx.showToast({ title: "已婉拒邀约" });
-    wx.navigateBack();
+    if (!canStartAction(this.data.submitting)) return;
+    this.setData({ submitting: true });
+    try {
+      await declineCase(this.data.id, this.data.reason);
+      wx.showToast({ title: "已婉拒邀约" });
+      wx.navigateBack();
+    } catch (error) {
+      wx.showToast({ title: formatActionError(error), icon: "none" });
+    } finally {
+      this.setData({ submitting: false });
+    }
   }
 });

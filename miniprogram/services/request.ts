@@ -7,6 +7,12 @@ interface RequestOptions<TBody extends RequestPayload> {
   data?: TBody;
 }
 
+export class ExpertApiRequestError extends Error {
+  constructor(public readonly statusCode: number, message: string) {
+    super(message);
+  }
+}
+
 export function request<TResponse, TBody = unknown>(
   path: string,
   options: RequestOptions<TBody & RequestPayload> = {}
@@ -29,10 +35,10 @@ export function request<TResponse, TBody = unknown>(
           return;
         }
 
-        reject(new Error(`请求失败：${response.statusCode}`));
+        reject(new ExpertApiRequestError(response.statusCode, `请求失败：${response.statusCode}`));
       },
       fail(error) {
-        reject(new Error(error.errMsg));
+        reject(new ExpertApiRequestError(0, error.errMsg));
       }
     };
 

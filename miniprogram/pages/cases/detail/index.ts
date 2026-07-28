@@ -5,7 +5,9 @@ import { consultationStatusText } from "../../../utils/status";
 Page({
   data: {
     id: "",
-    caseItem: null as (ConsultationCase & { statusText: string }) | null
+    caseItem: null as (ConsultationCase & { statusText: string }) | null,
+    loading: true,
+    error: ""
   },
   onLoad(options) {
     const id = options["id"];
@@ -15,13 +17,21 @@ Page({
     }
   },
   async loadCase(id: string) {
-    const item = await getCase(id);
-    this.setData({
-      caseItem: {
-        ...item,
-        statusText: consultationStatusText(item.status)
-      }
-    });
+    this.setData({ loading: true });
+    try {
+      const item = await getCase(id);
+      this.setData({
+        caseItem: {
+          ...item,
+          statusText: consultationStatusText(item.status)
+        },
+        error: ""
+      });
+    } catch {
+      this.setData({ error: "病例资料加载失败，请重试" });
+    } finally {
+      this.setData({ loading: false });
+    }
   },
   openReview() {
     wx.navigateTo({ url: `/pages/cases/review/index?id=${this.data.id}` });
@@ -38,6 +48,11 @@ Page({
       wx.showToast({ title: "暂无附件地址", icon: "none" });
       return;
     }
-    wx.showToast({ title: "附件预览待接入受控 URL", icon: "none" });
+    wx.previewImage({ urls: [url], current: url });
+  },
+  retryLoad() {
+    if (this.data.id) {
+      void this.loadCase(this.data.id);
+    }
   }
 });

@@ -25,6 +25,6 @@
       <view class="label">随访建议</view>
       <textarea class="textarea" data-field="followUpSuggestion" bindinput="onFieldInput" />
     </view>
-    <button class="primary-button submit" bindtap="submit">提交会诊建议</button>
+    <button class="primary-button submit" bindtap="submit" disabled="{{submitting}}">{{submitting ? "正在提交..." : "提交会诊建议"}}</button>
   </view>
 </view>

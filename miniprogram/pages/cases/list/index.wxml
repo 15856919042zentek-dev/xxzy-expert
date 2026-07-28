@@ -11,9 +11,14 @@
     </view>
   </view>
 
-  <view wx:if="{{items.length === 0}}" class="card empty">暂无会诊任务</view>
+  <view wx:if="{{loading}}" class="card state-card">正在加载会诊任务...</view>
+  <view wx:if="{{error}}" class="card state-card state-error">
+    <view>{{error}}</view>
+    <button class="secondary-button retry-button" bindtap="retryLoad">重新加载</button>
+  </view>
+  <view wx:if="{{!loading && !error && items.length === 0}}" class="card empty">暂无会诊任务，处理新的专家邀约后会显示在这里。</view>
 
-  <view wx:for="{{items}}" wx:key="id" class="card">
+  <view wx:if="{{!loading && !error}}" wx:for="{{items}}" wx:key="id" class="card">
     <view class="case-head">
       <view>
         <view class="case-no">{{item.caseNo}}</view>

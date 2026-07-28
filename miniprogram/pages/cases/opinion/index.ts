@@ -1,5 +1,6 @@
 import { submitOpinion } from "../../../services/api";
 import type { ExpertOpinionInput } from "../../../types/contracts";
+import { canStartAction, formatActionError } from "../../../utils/action-feedback";
 
 type OpinionField = keyof ExpertOpinionInput;
 
@@ -13,7 +14,8 @@ Page({
       referralSuggestion: "",
       riskNotice: "",
       followUpSuggestion: ""
-    } as ExpertOpinionInput
+    } as ExpertOpinionInput,
+    submitting: false
   },
   onLoad(options) {
     const id = options["id"];
@@ -34,8 +36,16 @@ Page({
       return;
     }
 
-    await submitOpinion(this.data.id, form);
-    wx.showToast({ title: "会诊建议已提交" });
-    wx.navigateBack();
+    if (!canStartAction(this.data.submitting)) return;
+    this.setData({ submitting: true });
+    try {
+      await submitOpinion(this.data.id, form);
+      wx.showToast({ title: "会诊建议已提交" });
+      wx.navigateBack();
+    } catch (error) {
+      wx.showToast({ title: formatActionError(error), icon: "none" });
+    } finally {
+      this.setData({ submitting: false });
+    }
   }
 });

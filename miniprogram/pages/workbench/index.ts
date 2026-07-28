@@ -13,6 +13,7 @@ Page({
       needsMoreInfo: 0
     },
     loading: true,
+    error: "",
     serviceText: ""
   },
   onLoad() {
@@ -38,18 +39,25 @@ Page({
         });
       });
       await this.loadWorkbench();
+    } catch {
+      this.setData({ error: "工作台加载失败，请检查网络后重试" });
     } finally {
       this.setData({ loading: false });
     }
   },
   async loadWorkbench() {
-    const result = await getWorkbench();
-    this.setData({
-      expert: result.expert,
-      pendingInvites: result.pendingInvites,
-      todoCounts: result.todoCounts,
-      serviceText: serviceStatusText(result.expert.serviceStatus)
-    });
+    try {
+      const result = await getWorkbench();
+      this.setData({
+        expert: result.expert,
+        pendingInvites: result.pendingInvites,
+        todoCounts: result.todoCounts,
+        serviceText: serviceStatusText(result.expert.serviceStatus),
+        error: ""
+      });
+    } catch {
+      this.setData({ error: "工作台加载失败，请检查网络后重试" });
+    }
   },
   statusText(event: WechatMiniprogram.BaseEvent) {
     const status = event.currentTarget.dataset.status as ConsultationCase["status"];
@@ -68,5 +76,8 @@ Page({
   },
   openOnboarding() {
     wx.navigateTo({ url: "/pages/onboarding/index" });
+  },
+  retryLoad() {
+    void this.loadWorkbench();
   }
 });
