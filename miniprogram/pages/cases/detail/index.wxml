@@ -43,6 +43,7 @@
       class="attachment"
       bindtap="previewAttachment"
       data-url="{{item.fileUrl}}"
+      data-name="{{item.name}}"
     >
       <view>{{item.name}}</view>
       <view class="muted">{{item.type}}</view>

@@ -44,11 +44,23 @@ Page({
   },
   previewAttachment(event: WechatMiniprogram.BaseEvent) {
     const url = event.currentTarget.dataset.url as string | undefined;
+    const name = event.currentTarget.dataset.name as string | undefined;
     if (!url) {
       wx.showToast({ title: "暂无附件地址", icon: "none" });
       return;
     }
-    wx.previewImage({ urls: [url], current: url });
+
+    if (isPdfAttachment(url, name)) {
+      previewPdfAttachment(url);
+      return;
+    }
+
+    if (isImageAttachment(url, name)) {
+      previewImageAttachment(url);
+      return;
+    }
+
+    wx.showToast({ title: "暂不支持预览此附件", icon: "none" });
   },
   retryLoad() {
     if (this.data.id) {
@@ -56,3 +68,92 @@ Page({
     }
   }
 });
+
+function previewImageAttachment(url: string) {
+  const finish = showAttachmentLoading();
+  try {
+    wx.previewImage({
+      urls: [url],
+      current: url,
+      fail: () => {
+        showAttachmentToast("图片预览失败，请稍后重试");
+        finish();
+      },
+      complete: finish
+    });
+  } catch {
+    showAttachmentToast("图片预览失败，请稍后重试");
+    finish();
+  }
+}
+
+function previewPdfAttachment(url: string) {
+  const finish = showAttachmentLoading();
+  try {
+    wx.downloadFile({
+      url,
+      success: (result) => {
+        if (result.statusCode < 200 || result.statusCode >= 300 || !result.tempFilePath) {
+          showAttachmentToast("附件下载失败，请稍后重试");
+          finish();
+          return;
+        }
+
+        try {
+          wx.openDocument({
+            filePath: result.tempFilePath,
+            fileType: "pdf",
+            showMenu: true,
+            fail: () => {
+              showAttachmentToast("PDF 预览失败，请稍后重试");
+              finish();
+            },
+            complete: finish
+          });
+        } catch {
+          showAttachmentToast("PDF 预览失败，请稍后重试");
+          finish();
+        }
+      },
+      fail: () => {
+        showAttachmentToast("附件下载失败，请稍后重试");
+        finish();
+      }
+    });
+  } catch {
+    showAttachmentToast("附件下载失败，请稍后重试");
+    finish();
+  }
+}
+
+function showAttachmentLoading() {
+  let completed = false;
+  wx.showLoading({ title: "正在打开附件", mask: true });
+
+  return () => {
+    if (completed) {
+      return;
+    }
+    completed = true;
+    wx.hideLoading();
+  };
+}
+
+function showAttachmentToast(title: string) {
+  wx.showToast({ title, icon: "none" });
+}
+
+function isPdfAttachment(url: string, name?: string) {
+  return hasExtension(name, /\.pdf$/i) || hasExtension(url, /\.pdf(?:[?#]|$)/i);
+}
+
+function isImageAttachment(url: string, name?: string) {
+  return (
+    hasExtension(name, /\.(?:png|jpe?g|gif|webp|bmp|heic)$/i) ||
+    hasExtension(url, /\.(?:png|jpe?g|gif|webp|bmp|heic)(?:[?#]|$)/i)
+  );
+}
+
+function hasExtension(value: string | undefined, pattern: RegExp) {
+  return typeof value === "string" && pattern.test(value);
+}
