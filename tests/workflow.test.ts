@@ -56,19 +56,27 @@ describe("expert consultation workflow", () => {
   });
 
   it("requires appointment time and excludes all video meeting fields", () => {
-    const scheduled = applyExpertAction(makeCase({ status: "expert_accepted" }), {
-      type: "confirm_appointment",
+    const proposal = {
+      proposalId: "proposal-workflow-001",
       scheduledAt: "2026-07-24T09:30:00+08:00",
       preparationNote: "请医生准备近期化验单原件"
+    };
+    const scheduled = applyExpertAction(makeCase({ status: "expert_accepted", appointmentProposal: proposal }), {
+      type: "confirm_appointment",
+      proposalId: proposal.proposalId,
+      scheduledAt: proposal.scheduledAt,
+      preparationNote: proposal.preparationNote
     });
 
     expect(scheduled.status).toBe("scheduled");
     expect(scheduled.appointment?.scheduledAt).toBe("2026-07-24T09:30:00+08:00");
+    expect(scheduled.appointment?.proposalId).toBe(proposal.proposalId);
     expect(assertNoVideoFields(scheduled.appointment ?? {})).toBe(true);
 
     expect(() =>
-      applyExpertAction(makeCase({ status: "expert_accepted" }), {
+      applyExpertAction(makeCase({ status: "expert_accepted", appointmentProposal: proposal }), {
         type: "confirm_appointment",
+        proposalId: proposal.proposalId,
         scheduledAt: "",
         preparationNote: "缺少时间"
       })

@@ -83,18 +83,28 @@ describe("expert backend API", () => {
   });
 
   it("supports expert pre-review and appointment confirmation without meeting fields", async () => {
-    const app = buildTestServer(undefined, { doctorClient: localSuccessDoctorClient });
+    const repository = createRepository();
+    const app = buildTestServer(repository, { doctorClient: localSuccessDoctorClient });
 
     const accept = await app.inject({ method: "POST", url: "/api/cases/case-1001/accept" });
     expect(accept.statusCode).toBe(200);
     expect(accept.json()).toMatchObject({ status: "expert_accepted" });
 
+    const proposal = {
+      proposalId: "proposal-server-001",
+      scheduledAt: "2026-07-24T09:30:00+08:00",
+      preparationNote: "请医生准备血压和用药记录"
+    };
+    const caseIndex = repository.cases.findIndex((item) => item.id === "case-1001");
+    repository.cases[caseIndex] = { ...repository.cases[caseIndex]!, appointmentProposal: proposal };
+
     const appointment = await app.inject({
       method: "POST",
       url: "/api/cases/case-1001/appointment",
       payload: {
-        scheduledAt: "2026-07-24T09:30:00+08:00",
-        preparationNote: "请医生准备血压和用药记录"
+        proposalId: proposal.proposalId,
+        scheduledAt: proposal.scheduledAt,
+        preparationNote: proposal.preparationNote
       }
     });
 
@@ -102,8 +112,9 @@ describe("expert backend API", () => {
     expect(appointment.json()).toMatchObject({
       status: "scheduled",
       appointment: {
-        scheduledAt: "2026-07-24T09:30:00+08:00",
-        preparationNote: "请医生准备血压和用药记录"
+        proposalId: proposal.proposalId,
+        scheduledAt: proposal.scheduledAt,
+        preparationNote: proposal.preparationNote
       }
     });
     expect(JSON.stringify(appointment.json())).not.toMatch(/meeting|video|TRTC|会议链接|会议号/i);

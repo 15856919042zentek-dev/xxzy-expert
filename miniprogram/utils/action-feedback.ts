@@ -1,5 +1,6 @@
 export interface RequestFailure {
   statusCode?: number;
+  code?: string;
 }
 
 export function canStartAction(submitting: boolean) {
@@ -7,7 +8,21 @@ export function canStartAction(submitting: boolean) {
 }
 
 export function formatActionError(error: unknown) {
-  const statusCode = typeof error === "object" && error !== null ? (error as RequestFailure).statusCode : undefined;
+  const failure = typeof error === "object" && error !== null ? (error as RequestFailure) : undefined;
+  const statusCode = failure?.statusCode;
+  const code = failure?.code;
+
+  if (code === "APPOINTMENT_PROPOSAL_REQUIRED") {
+    return "等待医生提交预约时间";
+  }
+
+  if (code === "APPOINTMENT_PROPOSAL_CONFLICT" || code === "APPOINTMENT_PROPOSAL_MISMATCH") {
+    return "预约提议已变更或失效，请刷新后重新确认";
+  }
+
+  if (code === "APPOINTMENT_TIME_INVALID") {
+    return "预约提议时间格式无效，请刷新后重新确认";
+  }
 
   if (statusCode === 409) {
     return "该操作已处理，请刷新后查看最新状态";

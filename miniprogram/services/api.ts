@@ -74,10 +74,10 @@ export function declineCase(caseId: string, reason: string) {
   });
 }
 
-export function confirmAppointment(caseId: string, scheduledAt: string, preparationNote: string) {
-  return request<ConsultationCase, { scheduledAt: string; preparationNote: string }>(`/api/cases/${caseId}/appointment`, {
+export function confirmAppointment(caseId: string, scheduledAt: string, preparationNote: string, proposalId: string) {
+  return request<ConsultationCase, { proposalId: string; scheduledAt: string; preparationNote: string }>(`/api/cases/${caseId}/appointment`, {
     method: "POST",
-    data: { scheduledAt, preparationNote }
+    data: { proposalId, scheduledAt, preparationNote }
   });
 }
 

@@ -11,6 +11,24 @@ describe("expert mini-program action feedback", () => {
     expect(formatActionError({ statusCode: 409 })).toBe("该操作已处理，请刷新后查看最新状态");
   });
 
+  it("explains when an appointment proposal has changed instead of treating it as an outage", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_PROPOSAL_CONFLICT" })).toBe(
+      "预约提议已变更或失效，请刷新后重新确认"
+    );
+  });
+
+  it("explains that appointment confirmation must wait for a doctor proposal", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_PROPOSAL_REQUIRED" })).toBe(
+      "等待医生提交预约时间"
+    );
+  });
+
+  it("explains when a proposed appointment time is not valid ISO time", () => {
+    expect(formatActionError({ statusCode: 400, code: "APPOINTMENT_TIME_INVALID" })).toBe(
+      "预约提议时间格式无效，请刷新后重新确认"
+    );
+  });
+
   it("offers a retry path when the expert API is temporarily unavailable", () => {
     expect(formatActionError({ statusCode: 503 })).toBe("服务暂时不可用，请稍后重试");
   });

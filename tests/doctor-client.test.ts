@@ -63,6 +63,32 @@ describe("doctor client callback contract", () => {
       errorCode: "DOCTOR_API_INVALID_RESPONSE"
     });
   });
+
+  it("preserves doctor appointment business errors for the expert API to translate", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ code: "APPOINTMENT_PROPOSAL_EXPIRED", message: "预约提议已变更" }), {
+        status: 409,
+        headers: { "content-type": "application/json" }
+      })
+    ) as typeof fetch;
+    const client = createDoctorClient({
+      baseUrl: "http://doctor.local",
+      internalServiceToken: "test-internal-token"
+    });
+
+    const result = await client.sendExpertAction(
+      "case-proposal-expired",
+      actionCallback("case-proposal-expired"),
+      "action-key-proposal-expired"
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      errorCode: "APPOINTMENT_PROPOSAL_EXPIRED",
+      errorMessage: "预约提议已变更"
+    });
+  });
 });
 
 function actionCallback(caseId: string): ExpertActionCallback {

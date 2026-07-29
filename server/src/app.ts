@@ -8,13 +8,14 @@ import type {
   ExpertInvitationDelivery,
   ExpertInvitationReceipt
 } from "./domain/contracts.js";
-import { applyExpertAction, summarizeWorkbench, type ExpertAction } from "./domain/workflow.js";
+import { ExpertWorkflowError, applyExpertAction, summarizeWorkbench, type ExpertAction } from "./domain/workflow.js";
 import { createAdminClient, type AdminClient, type AdminClientResult } from "./integrations/admin-client.js";
 import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
 const appointmentSchema = z.object({
-  scheduledAt: z.string().min(1),
+  proposalId: z.string().trim().min(1),
+  scheduledAt: z.string().trim().datetime({ offset: true }),
   preparationNote: z.string().optional()
 });
 
@@ -266,9 +267,14 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
   app.get("/api/cases/:id", { preHandler: expertSessionGuard }, async (request, reply) => {
     const { id } = z.object({ id: z.string() }).parse(request.params);
-    const caseItem = (await doctorClient.getCase(id)) ?? findCase(repository, request.params);
+    const controlledCase = await doctorClient.getCase(id);
+    const caseItem = controlledCase ?? findCase(repository, request.params);
     if (!caseItem) {
       return reply.code(404).send({ message: "Case not found" });
+    }
+
+    if (controlledCase) {
+      await repository.upsertCase(controlledCase);
     }
 
     return caseItem;
@@ -333,7 +339,16 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   app.post("/api/cases/:id/appointment", { preHandler: expertSessionGuard }, async (request, reply) => {
-    const body = appointmentSchema.parse(request.body);
+    const parsedBody = appointmentSchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      const timeIsInvalid = parsedBody.error.issues.some((issue) => issue.path[0] === "scheduledAt");
+      return reply.code(400).send({
+        code: timeIsInvalid ? "APPOINTMENT_TIME_INVALID" : "APPOINTMENT_REQUEST_INVALID",
+        message: timeIsInvalid ? "预约提议时间格式无效，请刷新后重新确认" : "预约提议信息不完整，请刷新后重新确认"
+      });
+    }
+
+    const body = parsedBody.data;
     const result = await commitExpertAction(
       repository,
       doctorClient,
@@ -495,9 +510,18 @@ async function commitExpertAction(
     return undefined;
   }
 
-  const current = repository.cases[index];
+  let current = repository.cases[index];
   if (!current) {
     return undefined;
+  }
+
+  if (action.type === "confirm_appointment") {
+    const controlledCase = await doctorClient.getCase(id);
+    if (controlledCase) {
+      current = controlledCase;
+      repository.cases[index] = controlledCase;
+      await repository.upsertCase(controlledCase);
+    }
   }
 
   if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
@@ -543,6 +567,17 @@ async function commitExpertAction(
   try {
     nextCase = applyExpertAction(current, action);
   } catch (error) {
+    if (error instanceof ExpertWorkflowError) {
+      return {
+        ok: false as const,
+        status: error.code === "APPOINTMENT_TIME_INVALID" ? 400 : 409,
+        body: {
+          code: error.code,
+          message: error.message
+        }
+      };
+    }
+
     return {
       ok: false as const,
       status: 409,
@@ -557,19 +592,7 @@ async function commitExpertAction(
   const doctorResult = await doctorClient.sendExpertAction(current.id, callback, actionId);
 
   if (!doctorResult.ok) {
-    const unavailable = isDoctorCallbackUnavailable(doctorResult);
-    return {
-      ok: false as const,
-      status: unavailable ? 503 : 502,
-      body: {
-        code: unavailable ? "DOCTOR_CALLBACK_UNAVAILABLE" : "DOCTOR_CALLBACK_FAILED",
-        message: unavailable
-          ? "Doctor API is not configured or unavailable"
-          : "Doctor API did not accept the expert action",
-        upstreamStatus: doctorResult.status,
-        upstreamCode: doctorResult.errorCode
-      }
-    };
+    return doctorCallbackError(action, doctorResult);
   }
 
   const storedCase = doctorResult.case ?? nextCase;
@@ -607,6 +630,76 @@ function isDoctorCallbackUnavailable(doctorResult: { status: number; errorCode?:
   );
 }
 
+function doctorCallbackError(action: ExpertAction, doctorResult: {
+  status: number;
+  errorCode?: string | undefined;
+  errorMessage?: string | undefined;
+}) {
+  const unavailable = isDoctorCallbackUnavailable(doctorResult);
+  if (unavailable) {
+    return {
+      ok: false as const,
+      status: 503,
+      body: {
+        code: "DOCTOR_CALLBACK_UNAVAILABLE",
+        message: "Doctor API is not configured or unavailable",
+        upstreamStatus: doctorResult.status,
+        upstreamCode: doctorResult.errorCode
+      }
+    };
+  }
+
+  if (action.type === "confirm_appointment" && doctorResult.status === 400) {
+    return {
+      ok: false as const,
+      status: 400,
+      body: {
+        code: "APPOINTMENT_TIME_INVALID",
+        message: "预约提议时间格式无效，请刷新后重新确认",
+        upstreamStatus: doctorResult.status,
+        upstreamCode: doctorResult.errorCode
+      }
+    };
+  }
+
+  if (action.type === "confirm_appointment" && doctorResult.status === 409) {
+    return {
+      ok: false as const,
+      status: 409,
+      body: {
+        code: "APPOINTMENT_PROPOSAL_CONFLICT",
+        message: "预约提议已变更或失效，请刷新后重新确认",
+        upstreamStatus: doctorResult.status,
+        upstreamCode: doctorResult.errorCode
+      }
+    };
+  }
+
+  if (doctorResult.status === 400 || doctorResult.status === 409) {
+    return {
+      ok: false as const,
+      status: doctorResult.status,
+      body: {
+        code: doctorResult.errorCode ?? "DOCTOR_CALLBACK_REJECTED",
+        message: doctorResult.errorMessage ?? "Doctor API did not accept the expert action",
+        upstreamStatus: doctorResult.status,
+        upstreamCode: doctorResult.errorCode
+      }
+    };
+  }
+
+  return {
+    ok: false as const,
+    status: 502,
+    body: {
+      code: "DOCTOR_CALLBACK_FAILED",
+      message: "Doctor API did not accept the expert action",
+      upstreamStatus: doctorResult.status,
+      upstreamCode: doctorResult.errorCode
+    }
+  };
+}
+
 function createActionId(caseId: string, actionType: ExpertAction["type"]) {
   return `expert-${caseId}-${actionType}-${Date.now()}`;
 }
@@ -635,6 +728,7 @@ function createExpertActionCallback(
     return {
       ...base,
       appointment: {
+        proposalId: action.proposalId,
         scheduledAt: action.scheduledAt,
         ...(action.preparationNote ? { preparationNote: action.preparationNote } : {})
       }

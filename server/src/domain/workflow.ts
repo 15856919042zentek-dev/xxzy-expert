@@ -23,7 +23,7 @@ export type ExpertAction =
   | { type: "request_more_info"; note: string }
   | { type: "accept" }
   | { type: "decline"; reason: string }
-  | { type: "confirm_appointment"; scheduledAt: string; preparationNote?: string | undefined }
+  | { type: "confirm_appointment"; proposalId: string; scheduledAt: string; preparationNote?: string | undefined }
   | {
       type: "submit_opinion";
       opinion: ExpertOpinionInput;
@@ -37,6 +37,19 @@ export interface WorkbenchSummary {
     pendingOpinion: number;
     needsMoreInfo: number;
   };
+}
+
+export class ExpertWorkflowError extends Error {
+  constructor(
+    public readonly code:
+      | "APPOINTMENT_PROPOSAL_REQUIRED"
+      | "APPOINTMENT_PROPOSAL_MISMATCH"
+      | "APPOINTMENT_TIME_INVALID"
+      | "EXPERT_ACTION_INVALID",
+    message: string
+  ) {
+    super(message);
+  }
 }
 
 const blockedAppointmentKeys = [
@@ -70,7 +83,7 @@ export function summarizeWorkbench(cases: ConsultationCase[]): WorkbenchSummary 
 
 export function applyExpertAction(caseItem: ConsultationCase, action: ExpertAction): ConsultationCase {
   if (action.type === "confirm_appointment") {
-    return confirmAppointment(caseItem, action.scheduledAt, action.preparationNote);
+    return confirmAppointment(caseItem, action.proposalId, action.scheduledAt, action.preparationNote);
   }
 
   if (action.type === "submit_opinion") {
@@ -129,6 +142,7 @@ export function assertNoVideoFields(value: unknown): boolean {
 
 function confirmAppointment(
   caseItem: ConsultationCase,
+  proposalId: string,
   scheduledAt: string,
   preparationNote?: string
 ): ConsultationCase {
@@ -137,18 +151,30 @@ function confirmAppointment(
   }
 
   if (!scheduledAt.trim()) {
-    throw new Error("scheduledAt is required");
+    throw new ExpertWorkflowError("APPOINTMENT_TIME_INVALID", "scheduledAt is required");
+  }
+
+  const proposal = caseItem.appointmentProposal;
+  if (!proposal) {
+    throw new ExpertWorkflowError("APPOINTMENT_PROPOSAL_REQUIRED", "等待医生提交预约时间");
+  }
+
+  const requestedNote = preparationNote?.trim() || undefined;
+  const proposedNote = proposal.preparationNote?.trim() || undefined;
+  if (proposalId !== proposal.proposalId || scheduledAt !== proposal.scheduledAt || requestedNote !== proposedNote) {
+    throw new ExpertWorkflowError("APPOINTMENT_PROPOSAL_MISMATCH", "预约提议已变更或失效，请刷新后重新确认");
   }
 
   const appointment: ConsultationAppointment = {
     id: caseItem.appointment?.id ?? `appt-${caseItem.id}`,
-    scheduledAt,
+    proposalId: proposal.proposalId,
+    scheduledAt: proposal.scheduledAt,
     confirmedByDoctorId: caseItem.localDoctorId,
     ...(caseItem.invitedExpertId ? { confirmedByExpertId: caseItem.invitedExpertId } : {})
   };
 
-  if (preparationNote?.trim()) {
-    appointment.preparationNote = preparationNote.trim();
+  if (proposedNote) {
+    appointment.preparationNote = proposedNote;
   }
 
   if (!assertNoVideoFields(appointment)) {

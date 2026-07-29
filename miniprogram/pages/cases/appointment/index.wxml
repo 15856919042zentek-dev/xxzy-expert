@@ -1,20 +1,34 @@
 <view class="page">
-  <view class="card">
+  <view wx:if="{{loading}}" class="card state-card">正在加载预约提议...</view>
+  <view wx:elif="{{error}}" class="card state-card state-error">{{error}}</view>
+  <view wx:elif="{{caseItem}}" class="card">
     <view class="section-title">会诊预约</view>
     <view class="muted">仅记录预约时间和准备事项，具体线上会诊由项目外流程人工完成。</view>
-    <view class="field">
-      <view class="label">预约时间</view>
-      <input class="input" value="{{scheduledAt}}" bindinput="onScheduledInput" />
-    </view>
-    <view class="field">
-      <view class="label">准备事项</view>
-      <textarea
-        class="textarea"
-        value="{{preparationNote}}"
-        bindinput="onNoteInput"
-        placeholder="请医生提前准备的检查单、用药清单或测量记录"
-      />
-    </view>
-    <button class="primary-button submit" bindtap="submitAppointment" disabled="{{submitting}}">{{submitting ? "正在确认..." : "确认会诊预约"}}</button>
+
+    <block wx:if="{{alreadyScheduled}}">
+      <view class="field">
+        <view class="label">已确认时间</view>
+        <view>{{scheduledAt}}</view>
+      </view>
+      <view class="field">
+        <view class="label">准备事项</view>
+        <view>{{preparationNote || "未填写"}}</view>
+      </view>
+      <view class="muted">该预约已确认，无需重复提交。</view>
+    </block>
+
+    <block wx:elif="{{hasProposal}}">
+      <view class="field">
+        <view class="label">医生提议时间</view>
+        <view>{{scheduledAt}}</view>
+      </view>
+      <view class="field">
+        <view class="label">医生准备事项</view>
+        <view>{{preparationNote || "未填写"}}</view>
+      </view>
+      <button class="primary-button submit" bindtap="submitAppointment" disabled="{{submitting}}">{{submitting ? "正在确认..." : "确认会诊预约"}}</button>
+    </block>
+
+    <view wx:else class="state-card">等待医生提交预约时间后再确认。</view>
   </view>
 </view>

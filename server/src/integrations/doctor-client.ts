@@ -5,6 +5,7 @@ export interface DoctorActionResult {
   ok: boolean;
   status: number;
   errorCode?: string | undefined;
+  errorMessage?: string | undefined;
   case?: ConsultationCase | undefined;
   timelineItem?: TimelineItem | undefined;
   duplicate?: boolean | undefined;
@@ -41,7 +42,13 @@ export function createDoctorClient(options: {
         });
 
         if (!response.ok) {
-          return { ok: false, status: response.status, errorCode: "DOCTOR_API_REJECTED" };
+          const error = await readDoctorError(response);
+          return {
+            ok: false,
+            status: response.status,
+            errorCode: error.code ?? "DOCTOR_API_REJECTED",
+            ...(error.message ? { errorMessage: error.message } : {})
+          };
         }
 
         const body = await response.json();
@@ -116,6 +123,16 @@ const expertActionCallbackResponseSchema = z.object({
   timelineItem: timelineItemSchema.passthrough(),
   duplicate: z.boolean()
 });
+
+async function readDoctorError(response: Response) {
+  try {
+    const body: unknown = await response.json();
+    const parsed = z.object({ code: z.string().optional(), message: z.string().optional() }).safeParse(body);
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
 
 function createUnavailableDoctorClient(): DoctorClient {
   return {

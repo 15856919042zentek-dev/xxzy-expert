@@ -8,7 +8,11 @@ interface RequestOptions<TBody extends RequestPayload> {
 }
 
 export class ExpertApiRequestError extends Error {
-  constructor(public readonly statusCode: number, message: string) {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+    public readonly code?: string | undefined
+  ) {
     super(message);
   }
 }
@@ -36,7 +40,8 @@ export function request<TResponse, TBody = unknown>(
           return;
         }
 
-        reject(new ExpertApiRequestError(response.statusCode, `请求失败：${response.statusCode}`));
+        const error = parseResponseError(response.data);
+        reject(new ExpertApiRequestError(response.statusCode, error.message ?? `请求失败：${response.statusCode}`, error.code));
       },
       fail(error) {
         reject(new ExpertApiRequestError(0, error.errMsg));
@@ -51,4 +56,16 @@ export function request<TResponse, TBody = unknown>(
 
     wx.request(requestOptions);
   });
+}
+
+function parseResponseError(data: unknown): { code?: string; message?: string } {
+  if (typeof data !== "object" || data === null) {
+    return {};
+  }
+
+  const value = data as Record<string, unknown>;
+  return {
+    ...(typeof value.code === "string" ? { code: value.code } : {}),
+    ...(typeof value.message === "string" ? { message: value.message } : {})
+  };
 }

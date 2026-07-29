@@ -85,9 +85,16 @@ export interface CaseAttachment {
 
 export interface ConsultationAppointment {
   id: ID;
+  proposalId?: ID;
   scheduledAt: ISODateTime;
   confirmedByDoctorId?: ID;
   confirmedByExpertId?: ID;
+  preparationNote?: string;
+}
+
+export interface AppointmentProposal {
+  proposalId: ID;
+  scheduledAt: ISODateTime;
   preparationNote?: string;
 }
 
@@ -148,6 +155,7 @@ export interface ConsultationCase {
   acceptedExpertId?: ID;
   attachments: CaseAttachment[];
   requiredAttachmentTypes: AttachmentType[];
+  appointmentProposal?: AppointmentProposal;
   appointment?: ConsultationAppointment;
   expertOpinion?: ExpertOpinion;
   doctorDisposition?: DoctorDisposition;
@@ -194,6 +202,6 @@ export interface ExpertActionCallback {
   occurredAt: ISODateTime;
   note?: string;
   reason?: string;
-  appointment?: Pick<ConsultationAppointment, "scheduledAt" | "preparationNote">;
+  appointment?: Pick<ConsultationAppointment, "proposalId" | "scheduledAt" | "preparationNote">;
   opinion?: ExpertOpinionInput;
 }
