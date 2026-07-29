@@ -83,3 +83,44 @@ model WorkbenchState {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+model AppointmentCandidate {
+  id            String   @id
+  caseId        String
+  expertId      String
+  startsAt      DateTime
+  endsAt        DateTime
+  status        String
+  holdExpiresAt DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([caseId])
+  @@index([expertId, status, startsAt])
+}
+
+model AppointmentCandidateOffer {
+  id             String   @id @default(cuid())
+  caseId         String
+  expertId       String
+  idempotencyKey String
+  candidateIds   Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([caseId, expertId, idempotencyKey])
+}
+
+model AppointmentCandidateOperation {
+  id             String   @id @default(cuid())
+  candidateId    String
+  operation      String
+  idempotencyKey String
+  caseId         String
+  doctorId       String
+  requestId      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([candidateId, operation, idempotencyKey])
+}

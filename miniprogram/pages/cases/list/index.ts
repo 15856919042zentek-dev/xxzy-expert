@@ -2,7 +2,7 @@ import { listCases } from "../../../services/api";
 import type { ConsultationCase, ConsultationStatus } from "../../../types/contracts";
 import { consultationStatusText } from "../../../utils/status";
 
-type Filter = "all" | "expert_invited" | "needs_more_info" | "scheduled" | "pending_expert_opinion" | "pending_doctor_confirm";
+type Filter = "all" | "expert_invited" | "needs_more_info" | "pending_doctor_schedule" | "scheduled" | "pending_expert_opinion" | "pending_doctor_confirm";
 type CaseListItem = ConsultationCase & { statusText: string; canContinue: boolean };
 
 Page({
@@ -11,6 +11,7 @@ Page({
       { key: "all", text: "全部" },
       { key: "expert_invited", text: "待预审" },
       { key: "needs_more_info", text: "待医生补资料" },
+      { key: "pending_doctor_schedule", text: "待医生选时段" },
       { key: "scheduled", text: "已预约" },
       { key: "pending_expert_opinion", text: "待建议" },
       { key: "pending_doctor_confirm", text: "待医生确认" }

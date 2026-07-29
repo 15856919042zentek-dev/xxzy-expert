@@ -5,6 +5,7 @@ type RequestPayload = string | WechatMiniprogram.IAnyObject | ArrayBuffer;
 interface RequestOptions<TBody extends RequestPayload> {
   method?: "GET" | "POST";
   data?: TBody;
+  header?: Record<string, string>;
 }
 
 export class ExpertApiRequestError extends Error {
@@ -32,7 +33,8 @@ export function request<TResponse, TBody = unknown>(
       timeout: 10000,
       header: {
         "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {})
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(options.header ?? {})
       },
       success(response) {
         if (response.statusCode >= 200 && response.statusCode < 300) {

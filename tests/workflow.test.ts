@@ -13,6 +13,7 @@ describe("expert consultation workflow", () => {
       "expert_invited",
       "needs_more_info",
       "expert_accepted",
+      "pending_doctor_schedule",
       "scheduled",
       "pending_expert_opinion",
       "pending_doctor_confirm",
@@ -26,11 +27,23 @@ describe("expert consultation workflow", () => {
     const summary = summarizeWorkbench([
       makeCase({ id: "case-1", status: "expert_invited", priority: "urgent" }),
       makeCase({ id: "case-2", status: "pending_expert_opinion" }),
-      makeCase({ id: "case-3", status: "scheduled" })
+      makeCase({
+        id: "case-3",
+        status: "scheduled",
+        appointment: {
+          id: "appointment-workbench-001",
+          candidateId: "candidate-workbench-001",
+          scheduledAt: "2030-08-01T01:00:00.000Z",
+          endsAt: "2030-08-01T02:00:00.000Z",
+          confirmedByDoctorId: "doctor-001"
+        }
+      })
     ]);
 
     expect(summary.pendingInvites).toHaveLength(1);
     expect(summary.pendingInvites[0]?.id).toBe("case-1");
+    expect(summary.scheduledAppointments).toHaveLength(1);
+    expect(summary.scheduledAppointments[0]?.appointment?.candidateId).toBe("candidate-workbench-001");
     expect(summary.todoCounts).toEqual({
       pendingReview: 1,
       scheduled: 1,
@@ -55,32 +68,34 @@ describe("expert consultation workflow", () => {
     );
   });
 
-  it("requires appointment time and excludes all video meeting fields", () => {
-    const proposal = {
-      proposalId: "proposal-workflow-001",
-      scheduledAt: "2026-07-24T09:30:00+08:00",
-      preparationNote: "请医生准备近期化验单原件"
-    };
-    const scheduled = applyExpertAction(makeCase({ status: "expert_accepted", appointmentProposal: proposal }), {
-      type: "confirm_appointment",
-      proposalId: proposal.proposalId,
-      scheduledAt: proposal.scheduledAt,
-      preparationNote: proposal.preparationNote
+  it("moves an accepted case to doctor scheduling when the expert offers candidates", () => {
+    const candidates = [
+      {
+        id: "candidate-workflow-001",
+        caseId: "case-test",
+        expertId: "expert-001",
+        startsAt: "2030-08-01T01:00:00.000Z",
+        endsAt: "2030-08-01T02:00:00.000Z",
+        holdExpiresAt: "2030-08-01T00:30:00.000Z",
+        status: "held" as const,
+        createdAt: "2030-07-29T00:00:00.000Z"
+      }
+    ];
+    const scheduled = applyExpertAction(makeCase({ status: "expert_accepted" }), {
+      type: "offer_appointment_candidates",
+      candidates
     });
 
-    expect(scheduled.status).toBe("scheduled");
-    expect(scheduled.appointment?.scheduledAt).toBe("2026-07-24T09:30:00+08:00");
-    expect(scheduled.appointment?.proposalId).toBe(proposal.proposalId);
-    expect(assertNoVideoFields(scheduled.appointment ?? {})).toBe(true);
+    expect(scheduled.status).toBe("pending_doctor_schedule");
+    expect(scheduled.appointmentCandidates).toEqual(candidates);
+    expect(assertNoVideoFields(scheduled.appointmentCandidates ?? {})).toBe(true);
 
     expect(() =>
-      applyExpertAction(makeCase({ status: "expert_accepted", appointmentProposal: proposal }), {
-        type: "confirm_appointment",
-        proposalId: proposal.proposalId,
-        scheduledAt: "",
-        preparationNote: "缺少时间"
+      applyExpertAction(makeCase({ status: "scheduled" }), {
+        type: "offer_appointment_candidates",
+        candidates
       })
-    ).toThrow("scheduledAt is required");
+    ).toThrow("Only accepted cases can offer appointment candidates");
   });
 
   it("submits structured expert opinion from scheduled or pending opinion states", () => {

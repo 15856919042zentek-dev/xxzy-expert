@@ -82,7 +82,7 @@ describe("expert backend API", () => {
     await app.close();
   });
 
-  it("supports expert pre-review and appointment confirmation without meeting fields", async () => {
+  it("supports expert pre-review and candidate submission without meeting fields", async () => {
     const repository = createRepository();
     const app = buildTestServer(repository, { doctorClient: localSuccessDoctorClient });
 
@@ -90,32 +90,25 @@ describe("expert backend API", () => {
     expect(accept.statusCode).toBe(200);
     expect(accept.json()).toMatchObject({ status: "expert_accepted" });
 
-    const proposal = {
-      proposalId: "proposal-server-001",
-      scheduledAt: "2026-07-24T09:30:00+08:00",
-      preparationNote: "请医生准备血压和用药记录"
-    };
-    const caseIndex = repository.cases.findIndex((item) => item.id === "case-1001");
-    repository.cases[caseIndex] = { ...repository.cases[caseIndex]!, appointmentProposal: proposal };
-
     const appointment = await app.inject({
       method: "POST",
-      url: "/api/cases/case-1001/appointment",
+      url: "/api/cases/case-1001/appointment-candidates",
+      headers: { "x-idempotency-key": "candidate-server-001" },
       payload: {
-        proposalId: proposal.proposalId,
-        scheduledAt: proposal.scheduledAt,
-        preparationNote: proposal.preparationNote
+        candidates: [
+          {
+            startsAt: "2030-08-01T09:30:00+08:00",
+            endsAt: "2030-08-01T10:30:00+08:00",
+            holdExpiresAt: "2030-08-01T09:00:00+08:00"
+          }
+        ]
       }
     });
 
     expect(appointment.statusCode).toBe(200);
     expect(appointment.json()).toMatchObject({
-      status: "scheduled",
-      appointment: {
-        proposalId: proposal.proposalId,
-        scheduledAt: proposal.scheduledAt,
-        preparationNote: proposal.preparationNote
-      }
+      status: "pending_doctor_schedule",
+      appointmentCandidates: [{ status: "held", expertId: "expert-001" }]
     });
     expect(JSON.stringify(appointment.json())).not.toMatch(/meeting|video|TRTC|会议链接|会议号/i);
 

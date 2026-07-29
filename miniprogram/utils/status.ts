@@ -7,6 +7,7 @@ export function consultationStatusText(status: ConsultationStatus): string {
     expert_invited: "待预审",
     needs_more_info: "待补资料",
     expert_accepted: "已接受",
+    pending_doctor_schedule: "待医生选时段",
     scheduled: "已预约",
     pending_expert_opinion: "待建议",
     pending_doctor_confirm: "待医生确认",

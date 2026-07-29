@@ -61,9 +61,9 @@
         "summary": "专家婉拒邀约"
       }
     },
-    "/api/cases/{id}/appointment": {
+    "/api/cases/{id}/appointment-candidates": {
       "post": {
-        "summary": "确认会诊预约时间和准备事项，不包含任何会议链接、会议号或音视频字段"
+        "summary": "专家提交 1-5 个候选会诊时段，医生端后续选择并锁定"
       }
     },
     "/api/cases/{id}/expert-opinion": {
@@ -74,6 +74,16 @@
     "/api/internal/invitations": {
       "post": {
         "summary": "医生端后端投递专家邀约，需 X-Internal-Service-Token 与 X-Idempotency-Key"
+      }
+    },
+    "/api/internal/appointment-candidates/{candidateId}/book": {
+      "post": {
+        "summary": "医生端以内部令牌原子锁定专家候选时段"
+      }
+    },
+    "/api/internal/appointment-candidates/{candidateId}/release": {
+      "post": {
+        "summary": "医生端取消、改约或补偿时释放专家候选时段"
       }
     }
   }

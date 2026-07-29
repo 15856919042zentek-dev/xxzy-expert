@@ -35,6 +35,18 @@
     有 {{todoCounts.needsMoreInfo}} 个病例等待医生补充资料，可在会诊列表的“待医生补资料”中查看。
   </view>
 
+  <view wx:if="{{!loading && !error && scheduledAppointments.length > 0}}" class="card">
+    <view class="section-head">
+      <view class="section-title">医生已锁定预约</view>
+      <view class="muted">{{scheduledAppointments.length}} 个</view>
+    </view>
+    <view wx:for="{{scheduledAppointments}}" wx:key="id" class="scheduled-item" bindtap="openCase" data-id="{{item.id}}">
+      <view class="case-no">{{item.caseNo}}</view>
+      <view>{{item.appointment.scheduledAt}} 至 {{item.appointment.endsAt}}</view>
+      <view class="muted">已由医生锁定，无需二次确认</view>
+    </view>
+  </view>
+
   <view wx:if="{{!loading && !error}}" class="card">
     <view class="section-head">
       <view class="section-title">医生推送的待处理邀约</view>

@@ -9,6 +9,7 @@ Page({
   data: {
     expert: null as ExpertProfile | null,
     pendingInvites: [] as ConsultationCase[],
+    scheduledAppointments: [] as ConsultationCase[],
     todoCounts: {
       pendingReview: 0,
       scheduled: 0,
@@ -54,6 +55,7 @@ Page({
       this.setData({
         expert: result.expert,
         pendingInvites: result.pendingInvites,
+        scheduledAppointments: result.scheduledAppointments,
         todoCounts: result.todoCounts,
         serviceText: serviceStatusText(result.expert.serviceStatus),
         error: ""

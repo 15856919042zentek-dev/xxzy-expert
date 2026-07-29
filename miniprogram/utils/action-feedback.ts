@@ -12,16 +12,24 @@ export function formatActionError(error: unknown) {
   const statusCode = failure?.statusCode;
   const code = failure?.code;
 
-  if (code === "APPOINTMENT_PROPOSAL_REQUIRED") {
-    return "等待医生提交预约时间";
+  if (code === "APPOINTMENT_CANDIDATE_EXPIRED") {
+    return "候选时段已过期，请刷新后重新选择";
   }
 
-  if (code === "APPOINTMENT_PROPOSAL_CONFLICT" || code === "APPOINTMENT_PROPOSAL_MISMATCH") {
-    return "预约提议已变更或失效，请刷新后重新确认";
+  if (code === "APPOINTMENT_CANDIDATE_UNAVAILABLE") {
+    return "候选时段已不可用，请刷新后重新选择";
   }
 
-  if (code === "APPOINTMENT_TIME_INVALID") {
-    return "预约提议时间格式无效，请刷新后重新确认";
+  if (code === "APPOINTMENT_CANDIDATE_CASE_MISMATCH") {
+    return "候选时段不属于当前会诊单";
+  }
+
+  if (code === "APPOINTMENT_CANDIDATE_CONFLICT") {
+    return "候选时段与已有保留或已锁定时段冲突";
+  }
+
+  if (code === "APPOINTMENT_CANDIDATE_COUNT_INVALID" || code === "APPOINTMENT_CANDIDATE_TIME_INVALID") {
+    return "请检查候选时段和保留截止时间";
   }
 
   if (statusCode === 409) {

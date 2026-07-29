@@ -65,9 +65,25 @@
     当前等待医生补充资料，暂不可继续处理；可查看病例资料和流程留痕。
   </view>
 
+  <view wx:if="{{caseItem.status === 'pending_doctor_schedule'}}" class="card state-card">
+    候选时段已提交，等待医生协调患者与医院后选择并锁定。
+  </view>
+
+  <view wx:if="{{caseItem.appointment}}" class="card">
+    <view class="section-title">最终预约</view>
+    <view class="detail-block">
+      <view class="label">医生已锁定时段</view>
+      <view>{{caseItem.appointment.scheduledAt}} 至 {{caseItem.appointment.endsAt}}</view>
+    </view>
+    <view wx:if="{{caseItem.appointment.preparationNote}}" class="detail-block">
+      <view class="label">准备事项</view>
+      <view>{{caseItem.appointment.preparationNote}}</view>
+    </view>
+  </view>
+
   <view class="button-row">
     <button wx:if="{{caseItem.status === 'expert_invited'}}" class="primary-button" bindtap="openReview">预审处理</button>
-    <button wx:if="{{caseItem.status === 'expert_accepted'}}" class="primary-button" bindtap="openAppointment">确认预约</button>
+    <button wx:if="{{caseItem.status === 'expert_accepted'}}" class="primary-button" bindtap="openAppointment">提供候选时段</button>
     <button wx:if="{{caseItem.status === 'scheduled' || caseItem.status === 'pending_expert_opinion'}}" class="primary-button" bindtap="openOpinion">提交会诊建议</button>
   </view>
   </block>

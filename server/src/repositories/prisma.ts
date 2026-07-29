@@ -1,8 +1,14 @@
 import { PrismaClient } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
-import type { ConsultationCase, ExpertInvitation, ExpertInvitationReceipt } from "../domain/contracts.js";
+import type { AppointmentCandidate, ConsultationCase, ExpertInvitation, ExpertInvitationReceipt } from "../domain/contracts.js";
 import type { WorkbenchSummary } from "../domain/workflow.js";
-import { createRepository, type ExpertActionReceiptRecord, type ExpertRepository, type OnboardingDraftRecord } from "./memory.js";
+import {
+  createRepository,
+  type AppointmentCandidateMutationResult,
+  type ExpertActionReceiptRecord,
+  type ExpertRepository,
+  type OnboardingDraftRecord
+} from "./memory.js";
 
 export async function createPrismaRepository(prisma = new PrismaClient()): Promise<ExpertRepository> {
   await seedIfEmpty(prisma);
@@ -15,6 +21,9 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
   const onboardingDrafts = await prisma.onboardingDraft.findMany({ orderBy: { updatedAt: "asc" } });
   const actionReceipts = await prisma.expertActionReceipt.findMany({ orderBy: { createdAt: "asc" } });
   const workbenchState = await prisma.workbenchState.findUnique({ where: { expertId: seed.session.expert.id } });
+  const appointmentCandidates = await prisma.appointmentCandidate.findMany({ orderBy: { createdAt: "asc" } });
+  const appointmentCandidateOffers = await prisma.appointmentCandidateOffer.findMany({ orderBy: { createdAt: "asc" } });
+  const appointmentCandidateOperations = await prisma.appointmentCandidateOperation.findMany({ orderBy: { createdAt: "asc" } });
 
   const repository = createRepository({ seedCases: cases.map((item) => item.caseJson as unknown as ConsultationCase) });
   if (session) {
@@ -61,6 +70,24 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
     doctorResult: item.doctorResponseJson,
     createdAt: item.createdAt.toISOString()
   }));
+  repository.appointmentCandidates = appointmentCandidates.map(fromPrismaCandidate);
+  repository.appointmentCandidateOffers = appointmentCandidateOffers.map((item) => ({
+    caseId: item.caseId,
+    expertId: item.expertId,
+    idempotencyKey: item.idempotencyKey,
+    candidateIds: item.candidateIds as string[],
+    createdAt: item.createdAt.toISOString()
+  }));
+  repository.appointmentCandidateOperations = appointmentCandidateOperations.map((item) => ({
+    candidateId: item.candidateId,
+    operation: item.operation as "book" | "release",
+    idempotencyKey: item.idempotencyKey,
+    caseId: item.caseId,
+    doctorId: item.doctorId,
+    requestId: item.requestId,
+    createdAt: item.createdAt.toISOString()
+  }));
+  syncCandidateSnapshots(repository);
   if (workbenchState) {
     repository.workbenchState = {
       expertId: workbenchState.expertId,
@@ -226,7 +253,221 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
     });
   };
 
+  repository.expireAppointmentCandidates = async (now = new Date()) => {
+    await prisma.appointmentCandidate.updateMany({
+      where: { status: "held", holdExpiresAt: { lte: now } },
+      data: { status: "expired" }
+    });
+    await reloadCandidateState(prisma, repository);
+  };
+
+  repository.createAppointmentCandidateOffer = async (input) => {
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.appointmentCandidate.updateMany({
+        where: { status: "held", holdExpiresAt: { lte: new Date() } },
+        data: { status: "expired" }
+      });
+      const existing = await tx.appointmentCandidateOffer.findUnique({
+        where: {
+          caseId_expertId_idempotencyKey: {
+            caseId: input.caseId,
+            expertId: input.expertId,
+            idempotencyKey: input.idempotencyKey
+          }
+        }
+      });
+      if (existing) {
+        const candidates = await tx.appointmentCandidate.findMany({ where: { id: { in: existing.candidateIds as string[] } } });
+        return { candidates: candidates.map(fromPrismaCandidate), duplicate: true };
+      }
+
+      await tx.appointmentCandidate.createMany({
+        data: input.candidates.map((candidate) => ({
+          id: candidate.id,
+          caseId: candidate.caseId,
+          expertId: candidate.expertId,
+          startsAt: new Date(candidate.startsAt),
+          endsAt: new Date(candidate.endsAt),
+          status: candidate.status,
+          holdExpiresAt: new Date(candidate.holdExpiresAt),
+          createdAt: new Date(candidate.createdAt)
+        }))
+      });
+      await tx.appointmentCandidateOffer.create({
+        data: {
+          caseId: input.caseId,
+          expertId: input.expertId,
+          idempotencyKey: input.idempotencyKey,
+          candidateIds: toJson(input.candidates.map((candidate) => candidate.id))
+        }
+      });
+      return { candidates: input.candidates, duplicate: false };
+    });
+    await reloadCandidateState(prisma, repository);
+    return result;
+  };
+
+  repository.bookAppointmentCandidate = async (input) => {
+    const result = await prisma.$transaction(async (tx): Promise<AppointmentCandidateMutationResult> => {
+      const now = new Date();
+      await tx.appointmentCandidate.updateMany({
+        where: { status: "held", holdExpiresAt: { lte: now } },
+        data: { status: "expired" }
+      });
+      const candidate = await tx.appointmentCandidate.findUnique({ where: { id: input.candidateId } });
+      if (!candidate) return unavailableCandidate();
+      if (candidate.caseId !== input.caseId) return caseMismatchCandidate();
+
+      const replay = await tx.appointmentCandidateOperation.findUnique({
+        where: {
+          candidateId_operation_idempotencyKey: {
+            candidateId: input.candidateId,
+            operation: "book",
+            idempotencyKey: input.idempotencyKey
+          }
+        }
+      });
+      if (replay) return { ok: true, candidate: fromPrismaCandidate(candidate), duplicate: true };
+      if (candidate.status === "expired") return expiredCandidate();
+      if (candidate.status !== "held") return unavailableCandidate();
+
+      const changed = await tx.appointmentCandidate.updateMany({
+        where: { id: candidate.id, caseId: input.caseId, status: "held", holdExpiresAt: { gt: now } },
+        data: { status: "booked" }
+      });
+      if (changed.count !== 1) {
+        const latest = await tx.appointmentCandidate.findUnique({ where: { id: candidate.id } });
+        if (latest?.status === "expired") return expiredCandidate();
+        return unavailableCandidate();
+      }
+
+      const booked = await tx.appointmentCandidate.findUniqueOrThrow({ where: { id: candidate.id } });
+      await tx.appointmentCandidateOperation.create({
+        data: {
+          candidateId: input.candidateId,
+          operation: "book",
+          idempotencyKey: input.idempotencyKey,
+          caseId: input.caseId,
+          doctorId: input.doctorId,
+          requestId: input.selectionId
+        }
+      });
+      return { ok: true, candidate: fromPrismaCandidate(booked), duplicate: false };
+    });
+    await reloadCandidateState(prisma, repository);
+    return result;
+  };
+
+  repository.releaseAppointmentCandidate = async (input) => {
+    const result = await prisma.$transaction(async (tx): Promise<AppointmentCandidateMutationResult> => {
+      const now = new Date();
+      await tx.appointmentCandidate.updateMany({
+        where: { status: "held", holdExpiresAt: { lte: now } },
+        data: { status: "expired" }
+      });
+      const candidate = await tx.appointmentCandidate.findUnique({ where: { id: input.candidateId } });
+      if (!candidate) return unavailableCandidate();
+      if (candidate.caseId !== input.caseId) return caseMismatchCandidate();
+
+      const replay = await tx.appointmentCandidateOperation.findUnique({
+        where: {
+          candidateId_operation_idempotencyKey: {
+            candidateId: input.candidateId,
+            operation: "release",
+            idempotencyKey: input.idempotencyKey
+          }
+        }
+      });
+      if (replay) return { ok: true, candidate: fromPrismaCandidate(candidate), duplicate: true };
+      if (!["held", "booked"].includes(candidate.status)) {
+        return { ok: true, candidate: fromPrismaCandidate(candidate), duplicate: true };
+      }
+
+      const released = await tx.appointmentCandidate.update({ where: { id: candidate.id }, data: { status: "released" } });
+      await tx.appointmentCandidateOperation.create({
+        data: {
+          candidateId: input.candidateId,
+          operation: "release",
+          idempotencyKey: input.idempotencyKey,
+          caseId: input.caseId,
+          doctorId: input.doctorId,
+          requestId: input.releaseId
+        }
+      });
+      return { ok: true, candidate: fromPrismaCandidate(released), duplicate: false };
+    });
+    await reloadCandidateState(prisma, repository);
+    return result;
+  };
+
   return repository;
+}
+
+async function reloadCandidateState(prisma: PrismaClient, repository: ExpertRepository) {
+  const [candidates, offers, operations] = await Promise.all([
+    prisma.appointmentCandidate.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.appointmentCandidateOffer.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.appointmentCandidateOperation.findMany({ orderBy: { createdAt: "asc" } })
+  ]);
+  repository.appointmentCandidates = candidates.map(fromPrismaCandidate);
+  repository.appointmentCandidateOffers = offers.map((item) => ({
+    caseId: item.caseId,
+    expertId: item.expertId,
+    idempotencyKey: item.idempotencyKey,
+    candidateIds: item.candidateIds as string[],
+    createdAt: item.createdAt.toISOString()
+  }));
+  repository.appointmentCandidateOperations = operations.map((item) => ({
+    candidateId: item.candidateId,
+    operation: item.operation as "book" | "release",
+    idempotencyKey: item.idempotencyKey,
+    caseId: item.caseId,
+    doctorId: item.doctorId,
+    requestId: item.requestId,
+    createdAt: item.createdAt.toISOString()
+  }));
+  syncCandidateSnapshots(repository);
+}
+
+function fromPrismaCandidate(candidate: {
+  id: string;
+  caseId: string;
+  expertId: string;
+  startsAt: Date;
+  endsAt: Date;
+  status: string;
+  holdExpiresAt: Date;
+  createdAt: Date;
+}): AppointmentCandidate {
+  return {
+    id: candidate.id,
+    caseId: candidate.caseId,
+    expertId: candidate.expertId,
+    startsAt: candidate.startsAt.toISOString(),
+    endsAt: candidate.endsAt.toISOString(),
+    status: candidate.status as AppointmentCandidate["status"],
+    holdExpiresAt: candidate.holdExpiresAt.toISOString(),
+    createdAt: candidate.createdAt.toISOString()
+  };
+}
+
+function syncCandidateSnapshots(repository: ExpertRepository) {
+  repository.cases = repository.cases.map((caseItem) => {
+    const candidates = repository.appointmentCandidates.filter((candidate) => candidate.caseId === caseItem.id);
+    return candidates.length > 0 ? { ...caseItem, appointmentCandidates: candidates } : caseItem;
+  });
+}
+
+function unavailableCandidate(): AppointmentCandidateMutationResult {
+  return { ok: false, code: "APPOINTMENT_CANDIDATE_UNAVAILABLE", message: "候选时段已不可用，请刷新后重新选择" };
+}
+
+function expiredCandidate(): AppointmentCandidateMutationResult {
+  return { ok: false, code: "APPOINTMENT_CANDIDATE_EXPIRED", message: "候选时段已过期，请刷新后重新选择" };
+}
+
+function caseMismatchCandidate(): AppointmentCandidateMutationResult {
+  return { ok: false, code: "APPOINTMENT_CANDIDATE_CASE_MISMATCH", message: "候选时段不属于当前会诊单" };
 }
 
 async function seedIfEmpty(prisma: PrismaClient) {
@@ -299,11 +540,13 @@ function upsertLocalOnboardingDraft(repository: ExpertRepository, record: Onboar
 }
 
 function upsertLocalCase(repository: ExpertRepository, caseItem: ConsultationCase) {
-  const index = repository.cases.findIndex((item) => item.id === caseItem.id);
+  const candidates = repository.appointmentCandidates.filter((candidate) => candidate.caseId === caseItem.id);
+  const storedCase = candidates.length > 0 ? { ...caseItem, appointmentCandidates: candidates } : caseItem;
+  const index = repository.cases.findIndex((item) => item.id === storedCase.id);
   if (index === -1) {
-    repository.cases.push(caseItem);
+    repository.cases.push(storedCase);
   } else {
-    repository.cases[index] = caseItem;
+    repository.cases[index] = storedCase;
   }
 }
 

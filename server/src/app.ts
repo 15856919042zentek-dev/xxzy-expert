@@ -3,20 +3,44 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { IncomingHttpHeaders } from "node:http";
 import type {
+  AppointmentCandidate,
+  AppointmentCandidateInput,
   ConsultationCase,
   ExpertActionCallback,
   ExpertInvitationDelivery,
   ExpertInvitationReceipt
 } from "./domain/contracts.js";
-import { ExpertWorkflowError, applyExpertAction, summarizeWorkbench, type ExpertAction } from "./domain/workflow.js";
+import {
+  ExpertWorkflowError,
+  applyExpertAction,
+  summarizeWorkbench,
+  type ExpertAction,
+  validateAppointmentCandidateInputs
+} from "./domain/workflow.js";
 import { createAdminClient, type AdminClient, type AdminClientResult } from "./integrations/admin-client.js";
 import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
-const appointmentSchema = z.object({
-  proposalId: z.string().trim().min(1),
-  scheduledAt: z.string().trim().datetime({ offset: true }),
-  preparationNote: z.string().optional()
+const appointmentCandidatesSchema = z.object({
+  candidates: z.array(
+    z.object({
+      startsAt: z.string().trim().datetime({ offset: true }),
+      endsAt: z.string().trim().datetime({ offset: true }),
+      holdExpiresAt: z.string().trim().datetime({ offset: true })
+    })
+  )
+});
+
+const candidateBookSchema = z.object({
+  caseId: z.string().trim().min(1),
+  doctorId: z.string().trim().min(1),
+  selectionId: z.string().trim().min(1)
+});
+
+const candidateReleaseSchema = z.object({
+  caseId: z.string().trim().min(1),
+  doctorId: z.string().trim().min(1),
+  releaseId: z.string().trim().min(1)
 });
 
 const opinionSchema = z.object({
@@ -128,6 +152,13 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   }));
 
   app.get("/api/workbench", { preHandler: expertSessionGuard }, async () => {
+    await repository.expireAppointmentCandidates();
+    const doctorScheduledCases = await doctorClient.listCases("scheduled");
+    for (const caseItem of doctorScheduledCases) {
+      if (caseItem.invitedExpertId === repository.session.expert.id) {
+        await repository.upsertCase(caseItem);
+      }
+    }
     await refreshAdminOnboardingStatus(repository, adminClient);
     const summary = summarizeWorkbench(repository.cases);
     await repository.saveWorkbenchState(summary);
@@ -259,13 +290,23 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   app.get("/api/cases", { preHandler: expertSessionGuard }, async (request) => {
+    await repository.expireAppointmentCandidates();
     const query = z.object({ status: z.string().optional() }).parse(request.query);
+    if (!query.status || query.status === "scheduled") {
+      const doctorCases = await doctorClient.listCases(query.status);
+      for (const caseItem of doctorCases) {
+        if (caseItem.invitedExpertId === repository.session.expert.id) {
+          await repository.upsertCase(caseItem);
+        }
+      }
+    }
     const items = query.status ? repository.cases.filter((item) => item.status === query.status) : repository.cases;
 
     return { items };
   });
 
   app.get("/api/cases/:id", { preHandler: expertSessionGuard }, async (request, reply) => {
+    await repository.expireAppointmentCandidates();
     const { id } = z.object({ id: z.string() }).parse(request.params);
     const controlledCase = await doctorClient.getCase(id);
     const caseItem = controlledCase ?? findCase(repository, request.params);
@@ -338,37 +379,167 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/appointment", { preHandler: expertSessionGuard }, async (request, reply) => {
-    const parsedBody = appointmentSchema.safeParse(request.body);
+  app.post("/api/cases/:id/appointment-candidates", { preHandler: expertSessionGuard }, async (request, reply) => {
+    const parsedBody = appointmentCandidatesSchema.safeParse(request.body);
     if (!parsedBody.success) {
-      const timeIsInvalid = parsedBody.error.issues.some((issue) => issue.path[0] === "scheduledAt");
       return reply.code(400).send({
-        code: timeIsInvalid ? "APPOINTMENT_TIME_INVALID" : "APPOINTMENT_REQUEST_INVALID",
-        message: timeIsInvalid ? "预约提议时间格式无效，请刷新后重新确认" : "预约提议信息不完整，请刷新后重新确认"
+        code: "APPOINTMENT_CANDIDATE_TIME_INVALID",
+        message: "候选时段必须使用 RFC3339 时间"
       });
     }
 
-    const body = parsedBody.data;
-    const result = await commitExpertAction(
-      repository,
-      doctorClient,
-      request.params,
-      {
-        type: "confirm_appointment",
-        ...body
-      },
-      request.headers
-    );
-
-    if (!result) {
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const index = repository.cases.findIndex((item) => item.id === id);
+    if (index === -1) {
       return reply.code(404).send({ message: "Case not found" });
     }
-
-    if (!result.ok) {
-      return reply.code(result.status).send(result.body);
+    const idempotencyKey = getHeader(request.headers, "x-idempotency-key");
+    if (!idempotencyKey) {
+      return reply.code(400).send({
+        code: "IDEMPOTENCY_KEY_REQUIRED",
+        message: "X-Idempotency-Key is required for appointment candidate submission"
+      });
+    }
+    await repository.expireAppointmentCandidates();
+    const current = repository.cases[index]!;
+    if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
+      return reply.code(409).send({
+        code: "EXPERT_ID_MISMATCH",
+        message: "Case expertId does not match the current expert session"
+      });
     }
 
-    return result.caseItem;
+    const replay = repository.actionReceipts.find(
+      (receipt) =>
+        receipt.caseId === current.id &&
+        receipt.actionType === "offer_appointment_candidates" &&
+        receipt.idempotencyKey === idempotencyKey &&
+        receipt.expertId === repository.session.expert.id
+    );
+    if (replay) {
+      const previous = replay.doctorResult as { case?: ConsultationCase };
+      return {
+        ...(previous.case ?? current),
+        doctorResult: { ...previous, duplicate: true }
+      };
+    }
+
+    if (current.status !== "expert_accepted") {
+      return reply.code(409).send({
+        code: "EXPERT_ACTION_INVALID",
+        message: "Only accepted cases can offer appointment candidates"
+      });
+    }
+
+    const existingOffer = repository.appointmentCandidateOffers.find(
+      (item) =>
+        item.caseId === current.id && item.expertId === repository.session.expert.id && item.idempotencyKey === idempotencyKey
+    );
+    let candidates: AppointmentCandidate[];
+    if (existingOffer) {
+      candidates = repository.appointmentCandidates.filter((item) => existingOffer.candidateIds.includes(item.id));
+    } else {
+      let normalized: AppointmentCandidateInput[];
+      try {
+        normalized = validateAppointmentCandidateInputs(
+          parsedBody.data.candidates,
+          repository.appointmentCandidates,
+          repository.session.expert.id
+        );
+      } catch (error) {
+        if (error instanceof ExpertWorkflowError) {
+          const status = error.code === "APPOINTMENT_CANDIDATE_COUNT_INVALID" || error.code === "APPOINTMENT_CANDIDATE_TIME_INVALID" ? 400 : 409;
+          return reply.code(status).send({ code: error.code, message: error.message });
+        }
+        throw error;
+      }
+
+      candidates = normalized.map((candidate, candidateIndex) => ({
+        id: `candidate-${idempotencyKey}-${candidateIndex + 1}`,
+        caseId: current.id,
+        expertId: repository.session.expert.id,
+        ...candidate,
+        status: "held",
+        createdAt: new Date().toISOString()
+      }));
+    }
+    const offer = await repository.createAppointmentCandidateOffer({
+      caseId: current.id,
+      expertId: repository.session.expert.id,
+      idempotencyKey,
+      candidates
+    });
+
+    let nextCase: ConsultationCase;
+    try {
+      nextCase = applyExpertAction(current, { type: "offer_appointment_candidates", candidates: offer.candidates });
+    } catch (error) {
+      return reply.code(409).send({
+        code: "EXPERT_ACTION_INVALID",
+        message: error instanceof Error ? error.message : "Expert action is invalid"
+      });
+    }
+
+    const callback = createExpertActionCallback(current, { type: "offer_appointment_candidates", candidates: offer.candidates }, idempotencyKey);
+    const doctorResult = await doctorClient.sendExpertAction(current.id, callback, idempotencyKey);
+    if (!doctorResult.ok) {
+      const callbackError = doctorCallbackError({ type: "offer_appointment_candidates", candidates: offer.candidates }, doctorResult);
+      return reply.code(callbackError.status).send(callbackError.body);
+    }
+
+    const storedCase = {
+      ...(doctorResult.case ?? nextCase),
+      appointmentCandidates: offer.candidates
+    };
+    repository.cases[index] = storedCase;
+    await repository.upsertCase(storedCase);
+    const doctorCallbackResponse = {
+      case: storedCase,
+      timelineItem: doctorResult.timelineItem ?? storedCase.timeline[storedCase.timeline.length - 1],
+      duplicate: doctorResult.duplicate ?? offer.duplicate
+    };
+    await repository.recordActionReceipt({
+      actionId: idempotencyKey,
+      idempotencyKey,
+      caseId: storedCase.id,
+      actionType: "offer_appointment_candidates",
+      expertId: repository.session.expert.id,
+      status: "accepted",
+      doctorResult: doctorCallbackResponse
+    });
+
+    return {
+      ...storedCase,
+      doctorResult: doctorCallbackResponse
+    };
+  });
+
+  app.post("/api/internal/appointment-candidates/:candidateId/book", async (request, reply) => {
+    const internalRequest = validateInternalRequest(request.headers, internalServiceToken);
+    if (!internalRequest.ok) {
+      return reply.code(internalRequest.status).send(internalRequest.body);
+    }
+    const { candidateId } = z.object({ candidateId: z.string().min(1) }).parse(request.params);
+    const body = candidateBookSchema.parse(request.body);
+    const result = await repository.bookAppointmentCandidate({ candidateId, ...body, idempotencyKey: internalRequest.idempotencyKey });
+    if (!result.ok) {
+      return reply.code(409).send({ code: result.code, message: result.message });
+    }
+    return { candidate: result.candidate, duplicate: result.duplicate };
+  });
+
+  app.post("/api/internal/appointment-candidates/:candidateId/release", async (request, reply) => {
+    const internalRequest = validateInternalRequest(request.headers, internalServiceToken);
+    if (!internalRequest.ok) {
+      return reply.code(internalRequest.status).send(internalRequest.body);
+    }
+    const { candidateId } = z.object({ candidateId: z.string().min(1) }).parse(request.params);
+    const body = candidateReleaseSchema.parse(request.body);
+    const result = await repository.releaseAppointmentCandidate({ candidateId, ...body, idempotencyKey: internalRequest.idempotencyKey });
+    if (!result.ok) {
+      return reply.code(409).send({ code: result.code, message: result.message });
+    }
+    return { candidate: result.candidate, duplicate: result.duplicate };
   });
 
   app.post("/api/cases/:id/expert-opinion", { preHandler: expertSessionGuard }, async (request, reply) => {
@@ -515,15 +686,6 @@ async function commitExpertAction(
     return undefined;
   }
 
-  if (action.type === "confirm_appointment") {
-    const controlledCase = await doctorClient.getCase(id);
-    if (controlledCase) {
-      current = controlledCase;
-      repository.cases[index] = controlledCase;
-      await repository.upsertCase(controlledCase);
-    }
-  }
-
   if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
     return {
       ok: false as const,
@@ -649,32 +811,6 @@ function doctorCallbackError(action: ExpertAction, doctorResult: {
     };
   }
 
-  if (action.type === "confirm_appointment" && doctorResult.status === 400) {
-    return {
-      ok: false as const,
-      status: 400,
-      body: {
-        code: "APPOINTMENT_TIME_INVALID",
-        message: "预约提议时间格式无效，请刷新后重新确认",
-        upstreamStatus: doctorResult.status,
-        upstreamCode: doctorResult.errorCode
-      }
-    };
-  }
-
-  if (action.type === "confirm_appointment" && doctorResult.status === 409) {
-    return {
-      ok: false as const,
-      status: 409,
-      body: {
-        code: "APPOINTMENT_PROPOSAL_CONFLICT",
-        message: "预约提议已变更或失效，请刷新后重新确认",
-        upstreamStatus: doctorResult.status,
-        upstreamCode: doctorResult.errorCode
-      }
-    };
-  }
-
   if (doctorResult.status === 400 || doctorResult.status === 409) {
     return {
       ok: false as const,
@@ -724,14 +860,10 @@ function createExpertActionCallback(
     return { ...base, reason: action.reason };
   }
 
-  if (action.type === "confirm_appointment") {
+  if (action.type === "offer_appointment_candidates") {
     return {
       ...base,
-      appointment: {
-        proposalId: action.proposalId,
-        scheduledAt: action.scheduledAt,
-        ...(action.preparationNote ? { preparationNote: action.preparationNote } : {})
-      }
+      appointmentCandidates: action.candidates
     };
   }
 

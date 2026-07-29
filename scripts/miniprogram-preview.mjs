@@ -20,7 +20,7 @@ const project = new ci.Project({
 
 await ci.preview({
   project,
-  desc: "专家端 Sprint 0 预览",
+  desc: "专家端候选时段预约预览",
   setting: {
     es6: true,
     minify: false

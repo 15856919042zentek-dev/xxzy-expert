@@ -11,21 +11,27 @@ describe("expert mini-program action feedback", () => {
     expect(formatActionError({ statusCode: 409 })).toBe("该操作已处理，请刷新后查看最新状态");
   });
 
-  it("explains when an appointment proposal has changed instead of treating it as an outage", () => {
-    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_PROPOSAL_CONFLICT" })).toBe(
-      "预约提议已变更或失效，请刷新后重新确认"
+  it("explains when an appointment candidate has already been selected", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_CANDIDATE_UNAVAILABLE" })).toBe(
+      "候选时段已不可用，请刷新后重新选择"
     );
   });
 
-  it("explains that appointment confirmation must wait for a doctor proposal", () => {
-    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_PROPOSAL_REQUIRED" })).toBe(
-      "等待医生提交预约时间"
+  it("explains when an appointment candidate has expired", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_CANDIDATE_EXPIRED" })).toBe(
+      "候选时段已过期，请刷新后重新选择"
     );
   });
 
-  it("explains when a proposed appointment time is not valid ISO time", () => {
-    expect(formatActionError({ statusCode: 400, code: "APPOINTMENT_TIME_INVALID" })).toBe(
-      "预约提议时间格式无效，请刷新后重新确认"
+  it("explains when an appointment candidate belongs to another case", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_CANDIDATE_CASE_MISMATCH" })).toBe(
+      "候选时段不属于当前会诊单"
+    );
+  });
+
+  it("explains when a proposed candidate conflicts with the expert schedule", () => {
+    expect(formatActionError({ statusCode: 409, code: "APPOINTMENT_CANDIDATE_CONFLICT" })).toBe(
+      "候选时段与已有保留或已锁定时段冲突"
     );
   });
 

@@ -1,5 +1,6 @@
 import type {
-  ConsultationAppointment,
+  AppointmentCandidate,
+  AppointmentCandidateInput,
   ConsultationCase,
   ExpertOpinion,
   ExpertOpinionInput
@@ -9,6 +10,7 @@ export const EXPERT_CASE_STATUSES = [
   "expert_invited",
   "needs_more_info",
   "expert_accepted",
+  "pending_doctor_schedule",
   "scheduled",
   "pending_expert_opinion",
   "pending_doctor_confirm",
@@ -23,7 +25,7 @@ export type ExpertAction =
   | { type: "request_more_info"; note: string }
   | { type: "accept" }
   | { type: "decline"; reason: string }
-  | { type: "confirm_appointment"; proposalId: string; scheduledAt: string; preparationNote?: string | undefined }
+  | { type: "offer_appointment_candidates"; candidates: AppointmentCandidate[] }
   | {
       type: "submit_opinion";
       opinion: ExpertOpinionInput;
@@ -31,6 +33,7 @@ export type ExpertAction =
 
 export interface WorkbenchSummary {
   pendingInvites: ConsultationCase[];
+  scheduledAppointments: ConsultationCase[];
   todoCounts: {
     pendingReview: number;
     scheduled: number;
@@ -45,6 +48,10 @@ export class ExpertWorkflowError extends Error {
       | "APPOINTMENT_PROPOSAL_REQUIRED"
       | "APPOINTMENT_PROPOSAL_MISMATCH"
       | "APPOINTMENT_TIME_INVALID"
+      | "APPOINTMENT_CANDIDATE_COUNT_INVALID"
+      | "APPOINTMENT_CANDIDATE_TIME_INVALID"
+      | "APPOINTMENT_CANDIDATE_OVERLAP"
+      | "APPOINTMENT_CANDIDATE_CONFLICT"
       | "EXPERT_ACTION_INVALID",
     message: string
   ) {
@@ -70,8 +77,11 @@ export function summarizeWorkbench(cases: ConsultationCase[]): WorkbenchSummary 
     .filter((item) => item.status === "expert_invited")
     .sort((left, right) => Number(right.priority === "urgent") - Number(left.priority === "urgent"));
 
+  const scheduledAppointments = expertCases.filter((item) => item.status === "scheduled" && item.appointment);
+
   return {
     pendingInvites,
+    scheduledAppointments,
     todoCounts: {
       pendingReview: pendingInvites.length,
       scheduled: expertCases.filter((item) => item.status === "scheduled").length,
@@ -82,8 +92,8 @@ export function summarizeWorkbench(cases: ConsultationCase[]): WorkbenchSummary 
 }
 
 export function applyExpertAction(caseItem: ConsultationCase, action: ExpertAction): ConsultationCase {
-  if (action.type === "confirm_appointment") {
-    return confirmAppointment(caseItem, action.proposalId, action.scheduledAt, action.preparationNote);
+  if (action.type === "offer_appointment_candidates") {
+    return offerAppointmentCandidates(caseItem, action.candidates);
   }
 
   if (action.type === "submit_opinion") {
@@ -140,56 +150,87 @@ export function assertNoVideoFields(value: unknown): boolean {
   });
 }
 
-function confirmAppointment(
-  caseItem: ConsultationCase,
-  proposalId: string,
-  scheduledAt: string,
-  preparationNote?: string
-): ConsultationCase {
-  if (!["expert_accepted", "scheduled"].includes(caseItem.status)) {
-    throw new Error("Only accepted cases can confirm appointment");
+export function validateAppointmentCandidateInputs(
+  inputs: AppointmentCandidateInput[],
+  existingCandidates: AppointmentCandidate[],
+  expertId: string,
+  now = new Date()
+) {
+  if (inputs.length < 1 || inputs.length > 5) {
+    throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_COUNT_INVALID", "请提供 1 至 5 个候选时段");
   }
 
-  if (!scheduledAt.trim()) {
-    throw new ExpertWorkflowError("APPOINTMENT_TIME_INVALID", "scheduledAt is required");
+  const normalized = inputs.map((input) => {
+    const startsAt = normalizeRfc3339(input.startsAt);
+    const endsAt = normalizeRfc3339(input.endsAt);
+    const holdExpiresAt = normalizeRfc3339(input.holdExpiresAt);
+    if (!startsAt || !endsAt || !holdExpiresAt) {
+      throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_TIME_INVALID", "候选时段必须使用 RFC3339 时间");
+    }
+
+    if (Date.parse(startsAt) >= Date.parse(endsAt) || Date.parse(holdExpiresAt) >= Date.parse(startsAt)) {
+      throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_TIME_INVALID", "候选时段的开始、结束和保留截止时间无效");
+    }
+
+    if (Date.parse(holdExpiresAt) <= now.getTime()) {
+      throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_TIME_INVALID", "候选时段的保留截止时间已过期");
+    }
+
+    return { startsAt, endsAt, holdExpiresAt };
+  });
+
+  for (let index = 0; index < normalized.length; index += 1) {
+    const current = normalized[index]!;
+    for (const other of normalized.slice(index + 1)) {
+      if (rangesOverlap(current.startsAt, current.endsAt, other.startsAt, other.endsAt)) {
+        throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_OVERLAP", "同一批候选时段不能重叠");
+      }
+    }
   }
 
-  const proposal = caseItem.appointmentProposal;
-  if (!proposal) {
-    throw new ExpertWorkflowError("APPOINTMENT_PROPOSAL_REQUIRED", "等待医生提交预约时间");
+  for (const candidate of existingCandidates) {
+    if (candidate.expertId !== expertId || !["held", "booked"].includes(candidate.status)) {
+      continue;
+    }
+
+    for (const item of normalized) {
+      if (rangesOverlap(item.startsAt, item.endsAt, candidate.startsAt, candidate.endsAt)) {
+        throw new ExpertWorkflowError("APPOINTMENT_CANDIDATE_CONFLICT", "候选时段与已有保留或已锁定时段冲突");
+      }
+    }
   }
 
-  const requestedNote = preparationNote?.trim() || undefined;
-  const proposedNote = proposal.preparationNote?.trim() || undefined;
-  if (proposalId !== proposal.proposalId || scheduledAt !== proposal.scheduledAt || requestedNote !== proposedNote) {
-    throw new ExpertWorkflowError("APPOINTMENT_PROPOSAL_MISMATCH", "预约提议已变更或失效，请刷新后重新确认");
-  }
+  return normalized;
+}
 
-  const appointment: ConsultationAppointment = {
-    id: caseItem.appointment?.id ?? `appt-${caseItem.id}`,
-    proposalId: proposal.proposalId,
-    scheduledAt: proposal.scheduledAt,
-    confirmedByDoctorId: caseItem.localDoctorId,
-    ...(caseItem.invitedExpertId ? { confirmedByExpertId: caseItem.invitedExpertId } : {})
-  };
-
-  if (proposedNote) {
-    appointment.preparationNote = proposedNote;
-  }
-
-  if (!assertNoVideoFields(appointment)) {
-    throw new Error("Appointment payload cannot contain video or meeting fields");
+function offerAppointmentCandidates(caseItem: ConsultationCase, candidates: AppointmentCandidate[]) {
+  if (caseItem.status !== "expert_accepted") {
+    throw new Error("Only accepted cases can offer appointment candidates");
   }
 
   return appendTimeline(
     {
       ...caseItem,
-      status: "scheduled",
-      appointment
+      status: "pending_doctor_schedule",
+      appointmentCandidates: candidates
     },
-    "scheduled",
-    "会诊预约时间已确认"
+    "pending_doctor_schedule",
+    "专家已提供候选会诊时段，等待医生协调选择"
   );
+}
+
+function normalizeRfc3339(value: string) {
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(trimmed)) {
+    return undefined;
+  }
+
+  const time = Date.parse(trimmed);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
+}
+
+function rangesOverlap(startsAt: string, endsAt: string, otherStartsAt: string, otherEndsAt: string) {
+  return Date.parse(startsAt) < Date.parse(otherEndsAt) && Date.parse(otherStartsAt) < Date.parse(endsAt);
 }
 
 function submitOpinion(

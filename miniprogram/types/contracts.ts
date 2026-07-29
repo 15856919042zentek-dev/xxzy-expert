@@ -40,6 +40,7 @@ export type ConsultationStatus =
   | "expert_invited"
   | "needs_more_info"
   | "expert_accepted"
+  | "pending_doctor_schedule"
   | "scheduled"
   | "pending_expert_opinion"
   | "pending_doctor_confirm"
@@ -82,17 +83,30 @@ export interface CaseAttachment {
 
 export interface ConsultationAppointment {
   id: ID;
-  proposalId?: ID;
+  candidateId: ID;
   scheduledAt: ISODateTime;
-  confirmedByDoctorId?: ID;
-  confirmedByExpertId?: ID;
+  endsAt: ISODateTime;
+  confirmedByDoctorId: ID;
   preparationNote?: string;
 }
 
-export interface AppointmentProposal {
-  proposalId: ID;
-  scheduledAt: ISODateTime;
-  preparationNote?: string;
+export type AppointmentCandidateStatus = "held" | "booked" | "released" | "expired";
+
+export interface AppointmentCandidate {
+  id: ID;
+  caseId: ID;
+  expertId: ID;
+  startsAt: ISODateTime;
+  endsAt: ISODateTime;
+  status: AppointmentCandidateStatus;
+  holdExpiresAt: ISODateTime;
+  createdAt: ISODateTime;
+}
+
+export interface AppointmentCandidateInput {
+  startsAt: ISODateTime;
+  endsAt: ISODateTime;
+  holdExpiresAt: ISODateTime;
 }
 
 export interface ExpertOpinionInput {
@@ -128,7 +142,7 @@ export interface ConsultationCase {
   acceptedExpertId?: ID;
   attachments: CaseAttachment[];
   requiredAttachmentTypes: AttachmentType[];
-  appointmentProposal?: AppointmentProposal;
+  appointmentCandidates?: AppointmentCandidate[];
   appointment?: ConsultationAppointment;
   expertOpinion?: ExpertOpinionInput & {
     id: ID;
@@ -142,6 +156,7 @@ export interface ConsultationCase {
 export interface WorkbenchResponse {
   expert: ExpertProfile;
   pendingInvites: ConsultationCase[];
+  scheduledAppointments: ConsultationCase[];
   todoCounts: {
     pendingReview: number;
     scheduled: number;

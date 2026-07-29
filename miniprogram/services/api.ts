@@ -1,5 +1,6 @@
 import type {
   ConsultationCase,
+  AppointmentCandidateInput,
   ExpertInvitation,
   ExpertOpinionInput,
   ExpertProfile,
@@ -74,10 +75,11 @@ export function declineCase(caseId: string, reason: string) {
   });
 }
 
-export function confirmAppointment(caseId: string, scheduledAt: string, preparationNote: string, proposalId: string) {
-  return request<ConsultationCase, { proposalId: string; scheduledAt: string; preparationNote: string }>(`/api/cases/${caseId}/appointment`, {
+export function submitAppointmentCandidates(caseId: string, candidates: AppointmentCandidateInput[], idempotencyKey: string) {
+  return request<ConsultationCase, { candidates: AppointmentCandidateInput[] }>(`/api/cases/${caseId}/appointment-candidates`, {
     method: "POST",
-    data: { proposalId, scheduledAt, preparationNote }
+    data: { candidates },
+    header: { "x-idempotency-key": idempotencyKey }
   });
 }
 

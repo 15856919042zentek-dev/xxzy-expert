@@ -1,4 +1,5 @@
 import type {
+  AppointmentCandidate,
   ConsultationCase,
   ExpertActionType,
   ExpertInvitation,
@@ -33,10 +34,42 @@ export interface WorkbenchStateRecord {
   updatedAt: string;
 }
 
+export interface AppointmentCandidateOfferRecord {
+  caseId: string;
+  expertId: string;
+  idempotencyKey: string;
+  candidateIds: string[];
+  createdAt: string;
+}
+
+export interface AppointmentCandidateOperationRecord {
+  candidateId: string;
+  operation: "book" | "release";
+  idempotencyKey: string;
+  caseId: string;
+  doctorId: string;
+  requestId: string;
+  createdAt: string;
+}
+
+export type AppointmentCandidateMutationResult =
+  | { ok: true; candidate: AppointmentCandidate; duplicate: boolean }
+  | {
+      ok: false;
+      code:
+        | "APPOINTMENT_CANDIDATE_EXPIRED"
+        | "APPOINTMENT_CANDIDATE_UNAVAILABLE"
+        | "APPOINTMENT_CANDIDATE_CASE_MISMATCH";
+      message: string;
+    };
+
 export interface ExpertRepository {
   session: ExpertSession;
   invitations: ExpertInvitation[];
   cases: ConsultationCase[];
+  appointmentCandidates: AppointmentCandidate[];
+  appointmentCandidateOffers: AppointmentCandidateOfferRecord[];
+  appointmentCandidateOperations: AppointmentCandidateOperationRecord[];
   invitationReceipts: Array<ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string }>;
   onboardingDrafts: OnboardingDraftRecord[];
   actionReceipts: ExpertActionReceiptRecord[];
@@ -48,6 +81,27 @@ export interface ExpertRepository {
   recordInvitationReceipt(receipt: ExpertInvitationReceipt & { idempotencyKey: string; invitationId: string }): Promise<void>;
   recordActionReceipt(receipt: Omit<ExpertActionReceiptRecord, "createdAt">): Promise<void>;
   saveWorkbenchState(summary: WorkbenchSummary): Promise<void>;
+  expireAppointmentCandidates(now?: Date): Promise<void>;
+  createAppointmentCandidateOffer(input: {
+    caseId: string;
+    expertId: string;
+    idempotencyKey: string;
+    candidates: AppointmentCandidate[];
+  }): Promise<{ candidates: AppointmentCandidate[]; duplicate: boolean }>;
+  bookAppointmentCandidate(input: {
+    candidateId: string;
+    caseId: string;
+    doctorId: string;
+    selectionId: string;
+    idempotencyKey: string;
+  }): Promise<AppointmentCandidateMutationResult>;
+  releaseAppointmentCandidate(input: {
+    candidateId: string;
+    caseId: string;
+    doctorId: string;
+    releaseId: string;
+    idempotencyKey: string;
+  }): Promise<AppointmentCandidateMutationResult>;
 }
 
 interface CreateRepositoryOptions {
@@ -92,6 +146,9 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
     invitationReceipts: [],
     onboardingDrafts: [],
     actionReceipts: [],
+    appointmentCandidates: [],
+    appointmentCandidateOffers: [],
+    appointmentCandidateOperations: [],
     cases: options.seedCases ?? [
       {
         id: "case-1001",
@@ -192,9 +249,10 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
         requiredAttachmentTypes: ["consultation_consent"],
         appointment: {
           id: "appt-case-1002",
+          candidateId: "candidate-case-1002",
           scheduledAt: "2026-07-24T15:00:00+08:00",
+          endsAt: "2026-07-24T16:00:00+08:00",
           confirmedByDoctorId: "doctor-2",
-          confirmedByExpertId: "expert-001",
           preparationNote: "请医生准备近期心电图和用药清单"
         },
         timeline: [
@@ -241,11 +299,12 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
       }
     },
     async upsertCase(caseItem) {
-      const index = repository.cases.findIndex((item) => item.id === caseItem.id);
+      const storedCase = withCandidateSnapshot(repository, caseItem);
+      const index = repository.cases.findIndex((item) => item.id === storedCase.id);
       if (index === -1) {
-        repository.cases.push(caseItem);
+        repository.cases.push(storedCase);
       } else {
-        repository.cases[index] = caseItem;
+        repository.cases[index] = storedCase;
       }
     },
     async recordInvitationReceipt(receipt) {
@@ -276,8 +335,150 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
         summary,
         updatedAt: new Date().toISOString()
       };
+    },
+    async expireAppointmentCandidates(now = new Date()) {
+      let changed = false;
+      for (const candidate of repository.appointmentCandidates) {
+        if (candidate.status === "held" && Date.parse(candidate.holdExpiresAt) <= now.getTime()) {
+          candidate.status = "expired";
+          changed = true;
+        }
+      }
+      if (changed) {
+        syncCandidateSnapshots(repository);
+      }
+    },
+    async createAppointmentCandidateOffer(input) {
+      const existing = repository.appointmentCandidateOffers.find(
+        (item) =>
+          item.caseId === input.caseId && item.expertId === input.expertId && item.idempotencyKey === input.idempotencyKey
+      );
+      if (existing) {
+        return {
+          candidates: repository.appointmentCandidates.filter((item) => existing.candidateIds.includes(item.id)),
+          duplicate: true
+        };
+      }
+
+      repository.appointmentCandidates.push(...input.candidates);
+      repository.appointmentCandidateOffers.push({
+        caseId: input.caseId,
+        expertId: input.expertId,
+        idempotencyKey: input.idempotencyKey,
+        candidateIds: input.candidates.map((item) => item.id),
+        createdAt: new Date().toISOString()
+      });
+      syncCandidateSnapshots(repository, input.caseId);
+      return { candidates: input.candidates, duplicate: false };
+    },
+    async bookAppointmentCandidate(input) {
+      await repository.expireAppointmentCandidates();
+      const candidate = repository.appointmentCandidates.find((item) => item.id === input.candidateId);
+      if (!candidate) {
+        return unavailableCandidate();
+      }
+      if (candidate.caseId !== input.caseId) {
+        return caseMismatchCandidate();
+      }
+      const replay = repository.appointmentCandidateOperations.find(
+        (item) => item.candidateId === candidate.id && item.operation === "book" && item.idempotencyKey === input.idempotencyKey
+      );
+      if (replay) {
+        return { ok: true, candidate, duplicate: true };
+      }
+      if (candidate.status === "expired") {
+        return expiredCandidate();
+      }
+      if (candidate.status !== "held") {
+        return unavailableCandidate();
+      }
+
+      candidate.status = "booked";
+      repository.appointmentCandidateOperations.push({
+        candidateId: candidate.id,
+        operation: "book",
+        idempotencyKey: input.idempotencyKey,
+        caseId: input.caseId,
+        doctorId: input.doctorId,
+        requestId: input.selectionId,
+        createdAt: new Date().toISOString()
+      });
+      syncCandidateSnapshots(repository, candidate.caseId);
+      return { ok: true, candidate, duplicate: false };
+    },
+    async releaseAppointmentCandidate(input) {
+      await repository.expireAppointmentCandidates();
+      const candidate = repository.appointmentCandidates.find((item) => item.id === input.candidateId);
+      if (!candidate) {
+        return unavailableCandidate();
+      }
+      if (candidate.caseId !== input.caseId) {
+        return caseMismatchCandidate();
+      }
+      const replay = repository.appointmentCandidateOperations.find(
+        (item) => item.candidateId === candidate.id && item.operation === "release" && item.idempotencyKey === input.idempotencyKey
+      );
+      if (replay) {
+        return { ok: true, candidate, duplicate: true };
+      }
+      if (!["held", "booked"].includes(candidate.status)) {
+        return { ok: true, candidate, duplicate: true };
+      }
+
+      candidate.status = "released";
+      repository.appointmentCandidateOperations.push({
+        candidateId: candidate.id,
+        operation: "release",
+        idempotencyKey: input.idempotencyKey,
+        caseId: input.caseId,
+        doctorId: input.doctorId,
+        requestId: input.releaseId,
+        createdAt: new Date().toISOString()
+      });
+      syncCandidateSnapshots(repository, candidate.caseId);
+      return { ok: true, candidate, duplicate: false };
     }
   };
 
   return repository;
+}
+
+function syncCandidateSnapshots(repository: ExpertRepository, caseId?: string) {
+  for (let index = 0; index < repository.cases.length; index += 1) {
+    const caseItem = repository.cases[index]!;
+    if (caseId && caseItem.id !== caseId) {
+      continue;
+    }
+
+    repository.cases[index] = withCandidateSnapshot(repository, caseItem);
+  }
+}
+
+function withCandidateSnapshot(repository: ExpertRepository, caseItem: ConsultationCase) {
+  const candidates = repository.appointmentCandidates.filter((item) => item.caseId === caseItem.id);
+  return candidates.length > 0 ? { ...caseItem, appointmentCandidates: candidates } : caseItem;
+}
+
+function unavailableCandidate(): AppointmentCandidateMutationResult {
+  return {
+    ok: false,
+    code: "APPOINTMENT_CANDIDATE_UNAVAILABLE",
+    message: "候选时段已不可用，请刷新后重新选择"
+  };
+}
+
+function expiredCandidate(): AppointmentCandidateMutationResult {
+  return {
+    ok: false,
+    code: "APPOINTMENT_CANDIDATE_EXPIRED",
+    message: "候选时段已过期，请刷新后重新选择"
+  };
+}
+
+function caseMismatchCandidate(): AppointmentCandidateMutationResult {
+  return {
+    ok: false,
+    code: "APPOINTMENT_CANDIDATE_CASE_MISMATCH",
+    message: "候选时段不属于当前会诊单"
+  };
 }
