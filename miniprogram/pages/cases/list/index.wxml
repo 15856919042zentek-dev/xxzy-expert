@@ -31,7 +31,7 @@
     <view class="button-row">
       <button class="secondary-button" bindtap="openCase" data-id="{{item.id}}">查看详情</button>
       <button
-        wx:if="{{item.status !== 'pending_doctor_confirm' && item.status !== 'completed' && item.status !== 'archived'}}"
+        wx:if="{{item.canContinue}}"
         class="primary-button"
         bindtap="openAction"
         data-id="{{item.id}}"

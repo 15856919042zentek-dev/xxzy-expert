@@ -21,9 +21,10 @@ export function request<TResponse, TBody = unknown>(
   const token = wx.getStorageSync("expert_token") as string | undefined;
 
   return new Promise((resolve, reject) => {
+    const method = options.method ?? "GET";
     const requestOptions: WechatMiniprogram.RequestOption = {
       url: `${app.globalData.apiBaseUrl}${path}`,
-      method: options.method ?? "GET",
+      method,
       timeout: 10000,
       header: {
         "content-type": "application/json",
@@ -44,6 +45,8 @@ export function request<TResponse, TBody = unknown>(
 
     if (options.data !== undefined) {
       requestOptions.data = options.data;
+    } else if (method === "POST") {
+      requestOptions.data = {};
     }
 
     wx.request(requestOptions);

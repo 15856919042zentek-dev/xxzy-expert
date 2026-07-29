@@ -13,7 +13,11 @@ Page({
     const id = options["id"];
     if (typeof id === "string") {
       this.setData({ id });
-      void this.loadCase(id);
+    }
+  },
+  onShow() {
+    if (this.data.id) {
+      void this.loadCase(this.data.id);
     }
   },
   async loadCase(id: string) {

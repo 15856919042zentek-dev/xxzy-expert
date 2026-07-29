@@ -25,6 +25,14 @@
       <view class="stat-value">{{todoCounts.pendingOpinion}}</view>
       <view class="stat-label">待建议</view>
     </view>
+    <view class="stat-item">
+      <view class="stat-value">{{todoCounts.needsMoreInfo}}</view>
+      <view class="stat-label">待医生补资料</view>
+    </view>
+  </view>
+
+  <view wx:if="{{todoCounts.needsMoreInfo > 0}}" class="waiting-note">
+    有 {{todoCounts.needsMoreInfo}} 个病例等待医生补充资料，可在会诊列表的“待医生补资料”中查看。
   </view>
 
   <view wx:if="{{!loading && !error}}" class="card">

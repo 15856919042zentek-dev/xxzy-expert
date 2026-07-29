@@ -22,6 +22,11 @@ Page({
   onLoad() {
     void this.bootstrap();
   },
+  onShow() {
+    if (!this.data.loading) {
+      void this.loadWorkbench();
+    }
+  },
   onPullDownRefresh() {
     void this.bootstrap().finally(() => wx.stopPullDownRefresh());
   },

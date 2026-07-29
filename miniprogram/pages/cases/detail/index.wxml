@@ -61,6 +61,10 @@
     </view>
   </view>
 
+  <view wx:if="{{caseItem.status === 'needs_more_info'}}" class="card state-card">
+    当前等待医生补充资料，暂不可继续处理；可查看病例资料和流程留痕。
+  </view>
+
   <view class="button-row">
     <button wx:if="{{caseItem.status === 'expert_invited'}}" class="primary-button" bindtap="openReview">预审处理</button>
     <button wx:if="{{caseItem.status === 'expert_accepted'}}" class="primary-button" bindtap="openAppointment">确认预约</button>

@@ -1,6 +1,6 @@
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 16rpx;
   margin-top: 24rpx;
 }
@@ -23,6 +23,16 @@
   margin-top: 6rpx;
   font-size: 23rpx;
   color: #64748b;
+}
+
+.waiting-note {
+  margin-top: 18rpx;
+  padding: 18rpx 22rpx;
+  border-left: 6rpx solid #1665d8;
+  background: #e8f1ff;
+  color: #31506f;
+  font-size: 25rpx;
+  line-height: 1.55;
 }
 
 .section-head,
