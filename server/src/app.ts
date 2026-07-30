@@ -567,6 +567,28 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     if (!result.ok) {
       return reply.code(409).send({ code: result.code, message: result.message });
     }
+    const caseIndex = repository.cases.findIndex((item) => item.id === body.caseId);
+    const caseItem = repository.cases[caseIndex];
+    if (caseItem?.appointment?.candidateId === result.candidate.id) {
+      const restoredCase: ConsultationCase = {
+        ...caseItem,
+        status: "expert_accepted",
+        timeline: [
+          ...caseItem.timeline,
+          {
+            id: `tl-${caseItem.id}-${caseItem.timeline.length + 1}`,
+            status: "expert_accepted",
+            label: "医生端已释放已锁定候选时段，等待专家重新提供候选时段",
+            actorRole: "doctor",
+            actorName: "医生端",
+            at: new Date().toISOString()
+          }
+        ]
+      };
+      delete restoredCase.appointment;
+      repository.cases[caseIndex] = restoredCase;
+      await repository.upsertCase(restoredCase);
+    }
     return { candidate: result.candidate, duplicate: result.duplicate };
   });
 

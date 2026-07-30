@@ -185,9 +185,30 @@ describe("expert appointment candidates over HTTP", () => {
       expect(released.statusCode).toBe(200);
       expect(released.json()).toMatchObject({ candidate: { status: "released" }, duplicate: false });
 
+      const releasedCase = fixture.repository.cases.find((item) => item.id === "case-candidate-001");
+      expect(releasedCase).toMatchObject({ status: "expert_accepted" });
+      expect(releasedCase?.appointment).toBeUndefined();
+
+      const reoffered = await offerCandidates(fixture.app, "offer-after-release-001", [
+        candidate("2030-08-05T11:00:00Z", "2030-08-05T12:00:00Z", "2030-08-05T10:30:00Z")
+      ]);
+      expect(reoffered.statusCode).toBe(200);
+      expect(reoffered.json()).toMatchObject({ status: "pending_doctor_schedule" });
+      const replacementCandidateId = (reoffered.json() as { appointmentCandidates: Array<{ id: string }> })
+        .appointmentCandidates[0]!.id;
+      expect((await bookCandidate(fixture.app, replacementCandidateId, "book-after-release-001")).statusCode).toBe(200);
+      expect(fixture.repository.cases.find((item) => item.id === "case-candidate-001")).toMatchObject({
+        status: "scheduled",
+        appointment: { candidateId: replacementCandidateId }
+      });
+
       const replay = await releaseCandidate(fixture.app, candidateId, "case-candidate-001", "release-ok-001");
       expect(replay.statusCode).toBe(200);
       expect(replay.json()).toMatchObject({ candidate: { status: "released" }, duplicate: true });
+
+      const repeatedRelease = await releaseCandidate(fixture.app, candidateId, "case-candidate-001", "release-repeated-001");
+      expect(repeatedRelease.statusCode).toBe(200);
+      expect(repeatedRelease.json()).toMatchObject({ candidate: { status: "released" }, duplicate: true });
     } finally {
       await fixture.app.close();
     }
@@ -210,6 +231,9 @@ describe("expert appointment candidates over HTTP", () => {
 
       expect(response.statusCode).toBe(409);
       expect(response.json()).toMatchObject({ code: "APPOINTMENT_CANDIDATE_EXPIRED" });
+      expect(fixture.repository.cases.find((item) => item.id === "case-candidate-001")).toMatchObject({
+        status: "pending_doctor_schedule"
+      });
     } finally {
       await fixture.app.close();
     }
