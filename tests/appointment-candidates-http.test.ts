@@ -35,6 +35,29 @@ describe("expert appointment candidates over HTTP", () => {
     }
   });
 
+  it("accepts appointmentCandidates payload used by the doctor integration runner", async () => {
+    const fixture = createCandidateServer();
+
+    try {
+      const response = await offerCandidates(
+        fixture.app,
+        "offer-contract-alias-001",
+        [candidate("2030-07-30T09:00:00+08:00", "2030-07-30T10:00:00+08:00", "2030-07-30T08:30:00+08:00")],
+        "case-candidate-001",
+        "appointmentCandidates"
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ status: "pending_doctor_schedule" });
+      expect(fixture.callbacks[0]).toMatchObject({
+        type: "offer_appointment_candidates",
+        appointmentCandidates: [{ startsAt: "2030-07-30T01:00:00.000Z", endsAt: "2030-07-30T02:00:00.000Z" }]
+      });
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
   it("rejects invalid counts, overlapping input, and conflicts with another held slot", async () => {
     const fixture = createCandidateServer({
       seedCases: [
@@ -129,6 +152,16 @@ describe("expert appointment candidates over HTTP", () => {
       const replay = await bookCandidate(fixture.app, candidateId!, keys[successfulIndex]!);
       expect(replay.statusCode).toBe(200);
       expect(replay.json()).toMatchObject({ duplicate: true, candidate: { status: "booked" } });
+
+      const storedCase = fixture.repository.cases.find((item) => item.id === "case-candidate-001");
+      expect(storedCase).toMatchObject({ status: "scheduled", appointment: { candidateId } });
+      const opinion = await fixture.app.inject({
+        method: "POST",
+        url: "/api/cases/case-candidate-001/expert-opinion",
+        headers: sessionHeaders,
+        payload: { diagnosisSuggestion: "候选锁定后可提交建议", treatmentSuggestion: "继续基层随访" }
+      });
+      expect(opinion.statusCode).toBe(200);
     } finally {
       await fixture.app.close();
     }
@@ -244,13 +277,14 @@ function offerCandidates(
   app: ReturnType<typeof buildServer>,
   idempotencyKey: string,
   candidates: ReturnType<typeof candidate>[],
-  caseId = "case-candidate-001"
+  caseId = "case-candidate-001",
+  payloadKey: "candidates" | "appointmentCandidates" = "candidates"
 ) {
   return app.inject({
     method: "POST",
     url: `/api/cases/${caseId}/appointment-candidates`,
     headers: { ...sessionHeaders, "x-idempotency-key": idempotencyKey },
-    payload: { candidates }
+    payload: { [payloadKey]: candidates }
   });
 }
 

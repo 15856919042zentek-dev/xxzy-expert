@@ -21,15 +21,28 @@ import { createAdminClient, type AdminClient, type AdminClientResult } from "./i
 import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
-const appointmentCandidatesSchema = z.object({
-  candidates: z.array(
-    z.object({
-      startsAt: z.string().trim().datetime({ offset: true }),
-      endsAt: z.string().trim().datetime({ offset: true }),
-      holdExpiresAt: z.string().trim().datetime({ offset: true })
-    })
-  )
+const appointmentCandidateInputSchema = z.object({
+  startsAt: z.string().trim().datetime({ offset: true }),
+  endsAt: z.string().trim().datetime({ offset: true }),
+  holdExpiresAt: z.string().trim().datetime({ offset: true })
 });
+
+const appointmentCandidateListSchema = z.array(appointmentCandidateInputSchema);
+
+const appointmentCandidatesSchema = z
+  .object({
+    candidates: appointmentCandidateListSchema.optional(),
+    appointmentCandidates: appointmentCandidateListSchema.optional()
+  })
+  .superRefine((body, context) => {
+    if (!body.candidates && !body.appointmentCandidates) {
+      context.addIssue({
+        code: "custom",
+        path: ["appointmentCandidates"],
+        message: "appointment candidates are required"
+      });
+    }
+  });
 
 const candidateBookSchema = z.object({
   caseId: z.string().trim().min(1),
@@ -441,8 +454,9 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     } else {
       let normalized: AppointmentCandidateInput[];
       try {
+        const candidateInputs = parsedBody.data.candidates ?? parsedBody.data.appointmentCandidates ?? [];
         normalized = validateAppointmentCandidateInputs(
-          parsedBody.data.candidates,
+          candidateInputs,
           repository.appointmentCandidates,
           repository.session.expert.id
         );
@@ -524,6 +538,20 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     const result = await repository.bookAppointmentCandidate({ candidateId, ...body, idempotencyKey: internalRequest.idempotencyKey });
     if (!result.ok) {
       return reply.code(409).send({ code: result.code, message: result.message });
+    }
+    const caseItem = repository.cases.find((item) => item.id === body.caseId);
+    if (caseItem) {
+      await repository.upsertCase({
+        ...caseItem,
+        status: "scheduled",
+        appointment: {
+          id: `appointment-${body.selectionId}`,
+          candidateId: result.candidate.id,
+          scheduledAt: result.candidate.startsAt,
+          endsAt: result.candidate.endsAt,
+          confirmedByDoctorId: body.doctorId
+        }
+      });
     }
     return { candidate: result.candidate, duplicate: result.duplicate };
   });
