@@ -155,13 +155,35 @@ describe("expert appointment candidates over HTTP", () => {
 
       const storedCase = fixture.repository.cases.find((item) => item.id === "case-candidate-001");
       expect(storedCase).toMatchObject({ status: "scheduled", appointment: { candidateId } });
+      const opinionPayload = {
+        diagnosisSuggestion: "候选锁定后可提交建议",
+        examinationSuggestion: "复查血压与血糖",
+        treatmentSuggestion: "继续基层随访",
+        riskNotice: "出现胸痛及时就诊",
+        followUpSuggestion: "两周后复诊"
+      };
       const opinion = await fixture.app.inject({
         method: "POST",
         url: "/api/cases/case-candidate-001/expert-opinion",
-        headers: sessionHeaders,
-        payload: { diagnosisSuggestion: "候选锁定后可提交建议", treatmentSuggestion: "继续基层随访" }
+        headers: { ...sessionHeaders, "x-idempotency-key": "opinion-book-001" },
+        payload: opinionPayload
       });
       expect(opinion.statusCode).toBe(200);
+      expect(opinion.json()).toMatchObject({
+        status: "pending_doctor_confirm",
+        expertOpinion: opinionPayload
+      });
+      expect(fixture.callbacks.at(-1)).toMatchObject({ type: "submit_opinion", opinion: opinionPayload });
+
+      const opinionReplay = await fixture.app.inject({
+        method: "POST",
+        url: "/api/cases/case-candidate-001/expert-opinion",
+        headers: { ...sessionHeaders, "x-idempotency-key": "opinion-book-001" },
+        payload: opinionPayload
+      });
+      expect(opinionReplay.statusCode).toBe(200);
+      expect(opinionReplay.json()).toMatchObject({ doctorResult: { duplicate: true } });
+      expect(fixture.callbacks).toHaveLength(2);
     } finally {
       await fixture.app.close();
     }
@@ -254,10 +276,12 @@ function createCandidateServer(options: { seedCases?: ConsultationCase[]; doctor
       }
 
       const current = repository.cases.find((item) => item.id === caseId)!;
+      const isOpinion = callback.type === "submit_opinion";
+      const status: ConsultationCase["status"] = isOpinion ? "pending_doctor_confirm" : "pending_doctor_schedule";
       const timelineItem: TimelineItem = {
         id: `timeline-${callback.actionId}`,
-        status: "pending_doctor_schedule",
-        label: "专家已提供候选时段",
+        status,
+        label: isOpinion ? "专家已提交会诊建议" : "专家已提供候选时段",
         actorRole: "expert",
         actorName: "联调专家",
         at: "2030-07-29T00:00:00.000Z"
@@ -267,8 +291,18 @@ function createCandidateServer(options: { seedCases?: ConsultationCase[]; doctor
         status: 200,
         case: {
           ...current,
-          status: "pending_doctor_schedule",
-          appointmentCandidates: callback.appointmentCandidates,
+          status,
+          ...(isOpinion
+            ? {
+                expertOpinion: {
+                  id: `opinion-${caseId}`,
+                  caseId,
+                  expertId: callback.expertId,
+                  ...callback.opinion!,
+                  submittedAt: "2030-07-29T00:00:00.000Z"
+                }
+              }
+            : { appointmentCandidates: callback.appointmentCandidates }),
           timeline: [...current.timeline, timelineItem]
         } as ConsultationCase,
         timelineItem,

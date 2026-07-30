@@ -83,9 +83,10 @@ export function submitAppointmentCandidates(caseId: string, candidates: Appointm
   });
 }
 
-export function submitOpinion(caseId: string, opinion: ExpertOpinionInput) {
+export function submitOpinion(caseId: string, opinion: ExpertOpinionInput, idempotencyKey: string) {
   return request<ConsultationCase, ExpertOpinionInput>(`/api/cases/${caseId}/expert-opinion`, {
     method: "POST",
-    data: opinion
+    data: opinion,
+    header: { "x-idempotency-key": idempotencyKey }
   });
 }

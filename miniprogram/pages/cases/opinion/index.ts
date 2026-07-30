@@ -15,6 +15,7 @@ Page({
       riskNotice: "",
       followUpSuggestion: ""
     } as ExpertOpinionInput,
+    opinionSubmissionKey: "",
     submitting: false
   },
   onLoad(options) {
@@ -37,9 +38,10 @@ Page({
     }
 
     if (!canStartAction(this.data.submitting)) return;
-    this.setData({ submitting: true });
+    const opinionSubmissionKey = this.data.opinionSubmissionKey || `opinion-${this.data.id}-${Date.now()}`;
+    this.setData({ submitting: true, opinionSubmissionKey });
     try {
-      await submitOpinion(this.data.id, form);
+      await submitOpinion(this.data.id, form, opinionSubmissionKey);
       wx.showToast({ title: "会诊建议已提交" });
       wx.navigateBack();
     } catch (error) {

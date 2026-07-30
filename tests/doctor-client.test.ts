@@ -89,6 +89,59 @@ describe("doctor client callback contract", () => {
       errorMessage: "预约提议已变更"
     });
   });
+
+  it("normalizes legacy opinion and disposition aliases returned by doctor", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        case: {
+          ...makeCase({ id: "case-opinion-alias", status: "pending_doctor_confirm" }),
+          expertOpinion: undefined,
+          doctorDisposition: undefined,
+          opinion: {
+            diagnosisSuggestion: "建议复查关键指标",
+            treatmentSuggestion: "结合线下评估调整治疗方案"
+          },
+          disposition: {
+            adopted: "yes",
+            localTreatmentNote: "基层医生已确认处置"
+          }
+        },
+        timelineItem: {
+          id: "tl-opinion-alias",
+          status: "pending_doctor_confirm",
+          label: "专家已提交会诊建议",
+          actorRole: "expert",
+          actorName: "王明远",
+          at: "2026-07-30T10:00:00+08:00"
+        },
+        duplicate: false
+      })
+    ) as typeof fetch;
+    const client = createDoctorClient({
+      baseUrl: "http://doctor.local",
+      internalServiceToken: "test-internal-token"
+    });
+
+    const result = await client.sendExpertAction(
+      "case-opinion-alias",
+      actionCallback("case-opinion-alias"),
+      "action-key-opinion-alias"
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      case: {
+        expertOpinion: {
+          diagnosisSuggestion: "建议复查关键指标",
+          treatmentSuggestion: "结合线下评估调整治疗方案"
+        },
+        doctorDisposition: {
+          adopted: "yes",
+          localTreatmentNote: "基层医生已确认处置"
+        }
+      }
+    });
+  });
 });
 
 function actionCallback(caseId: string): ExpertActionCallback {

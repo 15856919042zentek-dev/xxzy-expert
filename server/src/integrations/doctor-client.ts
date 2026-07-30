@@ -61,7 +61,7 @@ export function createDoctorClient(options: {
         return {
           ok: true,
           status: response.status,
-          case: callbackResponse.data.case as unknown as ConsultationCase,
+          case: normalizeConsultationCase(callbackResponse.data.case as unknown as ConsultationCase),
           timelineItem: callbackResponse.data.timelineItem as unknown as TimelineItem,
           duplicate: callbackResponse.data.duplicate
         };
@@ -82,7 +82,7 @@ export function createDoctorClient(options: {
         }
 
         const body = (await response.json()) as { case?: ConsultationCase };
-        return body.case;
+        return body.case ? normalizeConsultationCase(body.case) : undefined;
       } catch {
         return undefined;
       }
@@ -101,11 +101,24 @@ export function createDoctorClient(options: {
         }
 
         const body = (await response.json()) as { items?: ConsultationCase[] };
-        return body.items ?? [];
+        return (body.items ?? []).map(normalizeConsultationCase);
       } catch {
         return [];
       }
     }
+  };
+}
+
+function normalizeConsultationCase(caseItem: ConsultationCase): ConsultationCase {
+  const compatible = caseItem as ConsultationCase & {
+    opinion?: ConsultationCase["expertOpinion"];
+    disposition?: ConsultationCase["doctorDisposition"];
+  };
+
+  return {
+    ...caseItem,
+    ...(!caseItem.expertOpinion && compatible.opinion ? { expertOpinion: compatible.opinion } : {}),
+    ...(!caseItem.doctorDisposition && compatible.disposition ? { doctorDisposition: compatible.disposition } : {})
   };
 }
 

@@ -95,7 +95,7 @@ npm run mp:preview
 2. 打开“工作台”，确认医生推送的待处理邀约、待预审/已预约/待建议计数；下拉刷新或点击错误状态中的“重新加载”。
 3. 打开“会诊 - 待预审 - 查看详情”，核对病例摘要、附件和流程留痕；点击附件时由小程序原生预览受控 URL。
 4. 进入“预审处理”，验证要求补充资料、接受和婉拒的必填校验；连续点击时仅接受一次提交，`409` 会显示“该操作已处理”。
-5. 接受后进入“会诊预约”，确认预约时间和准备事项；预约后从详情进入“结构化会诊建议”，填写诊断建议和治疗参考后提交。
+5. 接受后进入“会诊预约”，一次提供 1-5 个可用候选时段；待医生选择并锁定后，从详情进入“结构化会诊建议”，填写诊断建议和治疗参考后提交。运营质控退回后的整改仅由医生处理，专家端不提供整改入口。
 
 本地持久化验收需要专家 PostgreSQL 在 `127.0.0.1:5435` 可用。未启动数据库时，可用 `EXPERT_DATABASE_URL='' npm run start:api` 启动内存仓库，仅验证小程序 API 连通、工作台和脱敏病例读取；不要将该模式用于三端状态联调。
 
@@ -112,7 +112,7 @@ npm run mp:preview
 - `POST /api/cases/:id/request-more-info`
 - `POST /api/cases/:id/accept`
 - `POST /api/cases/:id/decline`
-- `POST /api/cases/:id/appointment`
+- `POST /api/cases/:id/appointment-candidates`
 - `POST /api/cases/:id/expert-opinion`
 - `POST /api/internal/invitations`
 
