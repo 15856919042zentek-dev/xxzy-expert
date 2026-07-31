@@ -1,9 +1,6 @@
-import { getWorkbench, wechatLogin } from "../../services/api";
+import { getWorkbench } from "../../services/api";
 import type { ConsultationCase, ExpertProfile } from "../../types/contracts";
 import { consultationStatusText, serviceStatusText } from "../../utils/status";
-import { bootstrapWechatSession } from "../../utils/wechat-session";
-
-const loginRetryError = "登录暂时不可用，请下拉刷新后重试";
 
 Page({
   data: {
@@ -33,16 +30,13 @@ Page({
   },
   async bootstrap() {
     this.setData({ loading: true, error: "" });
+    if (!wx.getStorageSync("expert_token")) {
+      wx.reLaunch({ url: "/pages/login/index" });
+      this.setData({ loading: false });
+      return;
+    }
     try {
-      const loginResult = await bootstrapWechatSession({
-        invokeWechatLogin: (options) => wx.login(options),
-        loginWithCode: wechatLogin,
-        storeToken: (token) => wx.setStorageSync("expert_token", token)
-      });
       await this.loadWorkbench();
-      if (loginResult.status !== "logged_in") {
-        this.setData({ error: loginRetryError });
-      }
     } catch {
       this.setData({ error: "工作台加载失败，请检查网络后重试" });
     } finally {
@@ -60,7 +54,12 @@ Page({
         serviceText: serviceStatusText(result.expert.serviceStatus),
         error: ""
       });
-    } catch {
+    } catch (error) {
+      if (isSessionError(error)) {
+        wx.removeStorageSync("expert_token");
+        wx.reLaunch({ url: "/pages/login/index" });
+        return;
+      }
       this.setData({ error: "工作台加载失败，请检查网络后重试" });
     }
   },
@@ -86,3 +85,7 @@ Page({
     void this.bootstrap();
   }
 });
+
+function isSessionError(error: unknown) {
+  return typeof error === "object" && error !== null && (error as { statusCode?: unknown }).statusCode === 401;
+}

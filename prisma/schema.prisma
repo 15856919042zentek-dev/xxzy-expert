@@ -8,13 +8,16 @@ datasource db {
 }
 
 model ExpertSession {
-  id         String   @id
-  expertId   String   @unique
-  role       String
-  token      String
-  expertJson Json
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id             String   @id
+  expertId       String   @unique
+  role           String
+  token          String
+  expertJson     Json
+  memberStatus   String?
+  memberRoleType String?
+  mobile         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model ExpertInvitation {

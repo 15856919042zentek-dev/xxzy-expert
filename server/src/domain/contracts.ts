@@ -181,6 +181,9 @@ export interface ExpertSession {
   role: "expert";
   token: string;
   expert: ExpertProfile;
+  memberStatus?: "active" | "inactive" | "left" | "paused";
+  memberRoleType?: string;
+  mobile?: string;
 }
 
 export interface ExpertInvitationDelivery {

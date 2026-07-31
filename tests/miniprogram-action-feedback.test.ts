@@ -40,7 +40,7 @@ describe("expert mini-program action feedback", () => {
   });
 
   it("tells the expert when the local session is no longer valid", () => {
-    expect(formatActionError({ statusCode: 401 })).toBe("登录状态已失效，请返回工作台重新登录");
+    expect(formatActionError({ statusCode: 401 })).toBe("登录状态已失效，请重新登录");
   });
 
   it("gives a clear fallback for network errors", () => {

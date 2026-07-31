@@ -2,13 +2,16 @@ import cors from "@fastify/cors";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { IncomingHttpHeaders } from "node:http";
+import { randomUUID } from "node:crypto";
 import type {
   AppointmentCandidate,
   AppointmentCandidateInput,
   ConsultationCase,
   ExpertActionCallback,
   ExpertInvitationDelivery,
-  ExpertInvitationReceipt
+  ExpertInvitationReceipt,
+  ExpertProfile,
+  ExpertSession
 } from "./domain/contracts.js";
 import {
   ExpertWorkflowError,
@@ -19,6 +22,7 @@ import {
 } from "./domain/workflow.js";
 import { createAdminClient, type AdminClient, type AdminClientResult } from "./integrations/admin-client.js";
 import { createDoctorClient, type DoctorClient } from "./integrations/doctor-client.js";
+import { createMemberClient, type ExpertMember, type MemberClient, type MemberClientResult } from "./integrations/member-client.js";
 import { createRepository, type ExpertRepository } from "./repositories/memory.js";
 
 const appointmentCandidateInputSchema = z.object({
@@ -65,6 +69,16 @@ const opinionSchema = z.object({
   followUpSuggestion: z.string().optional()
 });
 
+const loginSchema = z
+  .object({
+    mobile: z.string().trim().regex(/^1\d{10}$/, "mobile must be a valid mainland China phone number"),
+    password: z.string().min(1).optional(),
+    verificationCode: z.string().min(1).optional()
+  })
+  .refine((body) => Boolean(body.password) !== Boolean(body.verificationCode), {
+    message: "password or verificationCode is required"
+  });
+
 const profileSchema = z.object({
   hospital: z.string().min(1),
   department: z.string().min(1),
@@ -108,7 +122,9 @@ export interface BuildServerOptions {
   internalServiceToken?: string;
   doctorClient?: DoctorClient;
   adminClient?: AdminClient;
+  memberClient?: MemberClient;
   requireSessionAuth?: boolean;
+  requireMemberValidation?: boolean;
 }
 
 export function buildServer(repository: ExpertRepository = createRepository(), options: BuildServerOptions = {}) {
@@ -127,13 +143,23 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       baseUrl: process.env.ADMIN_API_BASE_URL,
       internalServiceToken
     });
+  const memberClient =
+    options.memberClient ??
+    createMemberClient({
+      baseUrl: process.env.ADMIN_API_BASE_URL,
+      internalServiceToken
+    });
+  const requireMemberValidation =
+    options.requireMemberValidation ?? process.env.NODE_ENV !== "test";
 
   void app.register(cors, {
     origin: true
   });
 
   const expertSessionGuard = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!requireSessionAuth || getHeader(request.headers, "authorization") === `Bearer ${repository.session.token}`) {
+    const session = resolveRequestSession(repository, request.headers, requireSessionAuth);
+    if (session) {
+      (request as ExpertSessionRequest).expertSession = session;
       return;
     }
 
@@ -143,41 +169,88 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     });
   };
 
+  const activeExpertGuard = async (request: FastifyRequest, reply: FastifyReply) => {
+    const session = requireRequestSession(request);
+    if (session.memberStatus && session.memberStatus !== "active") {
+      return reply.code(403).send({ code: "EXPERT_MEMBER_INACTIVE", message: "当前专家成员已停用，不能办理新业务" });
+    }
+    if (session.memberRoleType && session.memberRoleType !== "expert") {
+      return reply.code(403).send({ code: "EXPERT_MEMBER_ROLE_MISMATCH", message: "当前成员不是专家身份" });
+    }
+    if (!requireMemberValidation) {
+      return;
+    }
+    const memberResult = await memberClient.getStatus({
+      role: "expert",
+      memberId: session.expert.id,
+      ...(session.mobile ? { mobile: session.mobile } : {})
+    });
+    const blocked = memberResultError(memberResult);
+    if (blocked) {
+      return reply.code(blocked.status).send(blocked.body);
+    }
+    session.memberStatus = memberResult.data!.status;
+    session.memberRoleType = memberResult.data!.roleType;
+    session.mobile = memberResult.data!.mobile;
+    session.expert = { ...session.expert, ...profileFromMember(memberResult.data!) };
+    await repository.saveSession(session);
+  };
+
   app.get("/health", async () => ({
     ok: true,
     service: "expert-api"
   }));
 
-  app.post("/api/auth/wechat-login", async (request) => {
-    const body = z.object({ code: z.string().min(1) }).parse(request.body);
+  app.post("/api/auth/wechat-login", async (_request, reply) =>
+    reply.code(410).send({
+      code: "WECHAT_LOGIN_DEPRECATED",
+      message: "专家端已改用手机号登录"
+    })
+  );
 
-    return {
-      ...repository.session,
-      wechatCodeReceived: body.code.length > 0,
-      expiresIn: 7200
-    };
+  app.post("/api/auth/login", async (request, reply) => {
+    const credentials = loginSchema.parse(request.body);
+    const memberResult = await memberClient.authenticate({
+      role: "expert",
+      mobile: credentials.mobile,
+      ...(credentials.password ? { password: credentials.password } : { verificationCode: credentials.verificationCode! })
+    });
+    const blocked = memberResultError(memberResult);
+    if (blocked) {
+      return reply.code(blocked.status).send(blocked.body);
+    }
+    const session = repository.createSession({
+      role: "expert",
+      token: `expert-session-${randomUUID()}`,
+      expert: profileFromMember(memberResult.data!),
+      memberStatus: memberResult.data!.status,
+      memberRoleType: memberResult.data!.roleType,
+      mobile: memberResult.data!.mobile
+    });
+    await repository.saveSession(session);
+    return { ...session, expiresIn: 7200 };
   });
 
-  app.get("/api/auth/me", { preHandler: expertSessionGuard }, async () => ({
-    id: repository.session.id,
-    role: repository.session.role,
-    expert: repository.session.expert
-  }));
+  app.get("/api/auth/me", { preHandler: expertSessionGuard }, async (request) => {
+    const session = requireRequestSession(request);
+    return { id: session.id, role: session.role, expert: session.expert };
+  });
 
-  app.get("/api/workbench", { preHandler: expertSessionGuard }, async () => {
+  app.get("/api/workbench", { preHandler: expertSessionGuard }, async (request) => {
+    const session = requireRequestSession(request);
     await repository.expireAppointmentCandidates();
     const doctorScheduledCases = await doctorClient.listCases("scheduled");
     for (const caseItem of doctorScheduledCases) {
-      if (caseItem.invitedExpertId === repository.session.expert.id) {
+      if (caseItem.invitedExpertId === session.expert.id) {
         await repository.upsertCase(caseItem);
       }
     }
-    await refreshAdminOnboardingStatus(repository, adminClient);
-    const summary = summarizeWorkbench(repository.cases);
+    await refreshAdminOnboardingStatus(repository, adminClient, session);
+    const summary = summarizeWorkbench(repository.cases.filter((item) => item.invitedExpertId === session.expert.id));
     await repository.saveWorkbenchState(summary);
 
     return {
-      expert: repository.session.expert,
+      expert: session.expert,
       ...summary
     };
   });
@@ -189,10 +262,10 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     }
 
     const delivery = invitationDeliverySchema.parse(request.body) as ExpertInvitationDelivery;
-    if (delivery.expertId !== repository.session.expert.id) {
+    if (!repository.sessions.some((session) => session.expert.id === delivery.expertId)) {
       return reply.code(409).send({
         code: "EXPERT_ID_MISMATCH",
-        message: "Invitation expertId does not match the current expert session"
+        message: "Invitation expertId does not match an active expert session"
       });
     }
 
@@ -265,8 +338,9 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   app.post("/api/experts/:id/profile", { preHandler: expertSessionGuard }, async (request, reply) => {
+    const session = requireRequestSession(request);
     const { id } = z.object({ id: z.string() }).parse(request.params);
-    if (id !== repository.session.expert.id) {
+    if (id !== session.expert.id) {
       return reply.code(404).send({ message: "Expert not found" });
     }
 
@@ -275,8 +349,8 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     const adminResult = await adminClient.submitOnboardingProfile(
       id,
       {
-        name: repository.session.expert.name,
-        mobileMasked: repository.session.expert.mobileMasked,
+        name: session.expert.name,
+        mobileMasked: session.expert.mobileMasked,
         ...body
       },
       idempotencyKey
@@ -286,44 +360,52 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       return reply.code(adminResult.status).send(adminErrorBody("ADMIN_PROFILE_SYNC_FAILED", adminResult));
     }
 
-    repository.session.expert = {
-      ...repository.session.expert,
+    session.expert = {
+      ...session.expert,
       ...body,
       ...adminResult.data
     };
     await repository.upsertOnboardingDraft({
       expertId: id,
       profile: body,
-      status: repository.session.expert.status,
+      status: session.expert.status,
       idempotencyKey
     });
-    await repository.saveSession();
+    await repository.saveSession(session);
 
-    return repository.session.expert;
+    return session.expert;
   });
 
   app.get("/api/cases", { preHandler: expertSessionGuard }, async (request) => {
+    const session = requireRequestSession(request);
     await repository.expireAppointmentCandidates();
     const query = z.object({ status: z.string().optional() }).parse(request.query);
     if (!query.status || query.status === "scheduled") {
       const doctorCases = await doctorClient.listCases(query.status);
       for (const caseItem of doctorCases) {
-        if (caseItem.invitedExpertId === repository.session.expert.id) {
+        if (caseItem.invitedExpertId === session.expert.id) {
           await repository.upsertCase(caseItem);
         }
       }
     }
-    const items = query.status ? repository.cases.filter((item) => item.status === query.status) : repository.cases;
+    const items = repository.cases.filter(
+      (item) => item.invitedExpertId === session.expert.id && (!query.status || item.status === query.status)
+    );
 
     return { items };
   });
 
   app.get("/api/cases/:id", { preHandler: expertSessionGuard }, async (request, reply) => {
+    const session = requireRequestSession(request);
     await repository.expireAppointmentCandidates();
     const { id } = z.object({ id: z.string() }).parse(request.params);
     const controlledCase = await doctorClient.getCase(id);
     const caseItem = controlledCase ?? findCase(repository, request.params);
     if (!caseItem) {
+      return reply.code(404).send({ message: "Case not found" });
+    }
+
+    if (caseItem.invitedExpertId !== session.expert.id) {
       return reply.code(404).send({ message: "Case not found" });
     }
 
@@ -334,12 +416,12 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return caseItem;
   });
 
-  app.post("/api/cases/:id/request-more-info", { preHandler: expertSessionGuard }, async (request, reply) => {
+  app.post("/api/cases/:id/request-more-info", { preHandler: [expertSessionGuard, activeExpertGuard] }, async (request, reply) => {
     const action: ExpertAction = {
       type: "request_more_info",
       note: z.object({ note: z.string().min(1) }).parse(request.body).note
     };
-    const result = await commitExpertAction(repository, doctorClient, request.params, action, request.headers);
+    const result = await commitExpertAction(repository, doctorClient, requireRequestSession(request), request.params, action, request.headers);
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
@@ -352,10 +434,11 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/accept", { preHandler: expertSessionGuard }, async (request, reply) => {
+  app.post("/api/cases/:id/accept", { preHandler: [expertSessionGuard, activeExpertGuard] }, async (request, reply) => {
     const result = await commitExpertAction(
       repository,
       doctorClient,
+      requireRequestSession(request),
       request.params,
       {
         type: "accept"
@@ -374,12 +457,12 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/decline", { preHandler: expertSessionGuard }, async (request, reply) => {
+  app.post("/api/cases/:id/decline", { preHandler: [expertSessionGuard, activeExpertGuard] }, async (request, reply) => {
     const action: ExpertAction = {
       type: "decline",
       reason: z.object({ reason: z.string().min(1) }).parse(request.body).reason
     };
-    const result = await commitExpertAction(repository, doctorClient, request.params, action, request.headers);
+    const result = await commitExpertAction(repository, doctorClient, requireRequestSession(request), request.params, action, request.headers);
 
     if (!result) {
       return reply.code(404).send({ message: "Case not found" });
@@ -392,7 +475,8 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return result.caseItem;
   });
 
-  app.post("/api/cases/:id/appointment-candidates", { preHandler: expertSessionGuard }, async (request, reply) => {
+  app.post("/api/cases/:id/appointment-candidates", { preHandler: [expertSessionGuard, activeExpertGuard] }, async (request, reply) => {
+    const session = requireRequestSession(request);
     const parsedBody = appointmentCandidatesSchema.safeParse(request.body);
     if (!parsedBody.success) {
       return reply.code(400).send({
@@ -415,7 +499,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     }
     await repository.expireAppointmentCandidates();
     const current = repository.cases[index]!;
-    if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
+    if (current.invitedExpertId && current.invitedExpertId !== session.expert.id) {
       return reply.code(409).send({
         code: "EXPERT_ID_MISMATCH",
         message: "Case expertId does not match the current expert session"
@@ -427,7 +511,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
         receipt.caseId === current.id &&
         receipt.actionType === "offer_appointment_candidates" &&
         receipt.idempotencyKey === idempotencyKey &&
-        receipt.expertId === repository.session.expert.id
+        receipt.expertId === session.expert.id
     );
     if (replay) {
       const previous = replay.doctorResult as { case?: ConsultationCase };
@@ -446,7 +530,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
     const existingOffer = repository.appointmentCandidateOffers.find(
       (item) =>
-        item.caseId === current.id && item.expertId === repository.session.expert.id && item.idempotencyKey === idempotencyKey
+        item.caseId === current.id && item.expertId === session.expert.id && item.idempotencyKey === idempotencyKey
     );
     let candidates: AppointmentCandidate[];
     if (existingOffer) {
@@ -458,7 +542,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
         normalized = validateAppointmentCandidateInputs(
           candidateInputs,
           repository.appointmentCandidates,
-          repository.session.expert.id
+          session.expert.id
         );
       } catch (error) {
         if (error instanceof ExpertWorkflowError) {
@@ -471,7 +555,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       candidates = normalized.map((candidate, candidateIndex) => ({
         id: `candidate-${idempotencyKey}-${candidateIndex + 1}`,
         caseId: current.id,
-        expertId: repository.session.expert.id,
+        expertId: session.expert.id,
         ...candidate,
         status: "held",
         createdAt: new Date().toISOString()
@@ -479,7 +563,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     }
     const offer = await repository.createAppointmentCandidateOffer({
       caseId: current.id,
-      expertId: repository.session.expert.id,
+      expertId: session.expert.id,
       idempotencyKey,
       candidates
     });
@@ -517,7 +601,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       idempotencyKey,
       caseId: storedCase.id,
       actionType: "offer_appointment_candidates",
-      expertId: repository.session.expert.id,
+      expertId: session.expert.id,
       status: "accepted",
       doctorResult: doctorCallbackResponse
     });
@@ -592,11 +676,12 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     return { candidate: result.candidate, duplicate: result.duplicate };
   });
 
-  app.post("/api/cases/:id/expert-opinion", { preHandler: expertSessionGuard }, async (request, reply) => {
+  app.post("/api/cases/:id/expert-opinion", { preHandler: [expertSessionGuard, activeExpertGuard] }, async (request, reply) => {
     const opinion = opinionSchema.parse(request.body);
     const result = await commitExpertAction(
       repository,
       doctorClient,
+      requireRequestSession(request),
       request.params,
       {
         type: "submit_opinion",
@@ -619,18 +704,18 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   return app;
 }
 
-async function refreshAdminOnboardingStatus(repository: ExpertRepository, adminClient: AdminClient) {
-  const adminResult = await adminClient.getOnboardingStatus(repository.session.expert.id);
+async function refreshAdminOnboardingStatus(repository: ExpertRepository, adminClient: AdminClient, session: ExpertSession) {
+  const adminResult = await adminClient.getOnboardingStatus(session.expert.id);
   if (!adminResult.ok || !adminResult.data) {
     return;
   }
 
-  repository.session.expert = {
-    ...repository.session.expert,
+  session.expert = {
+    ...session.expert,
     status: adminResult.data.status,
     serviceStatus: adminResult.data.serviceStatus
   };
-  await repository.saveSession();
+  await repository.saveSession(session);
 }
 
 function adminErrorBody(code: string, result: AdminClientResult<unknown>) {
@@ -689,6 +774,72 @@ function getHeader(headers: IncomingHttpHeaders, key: string): string | undefine
   return Array.isArray(value) ? value[0] : value;
 }
 
+type ExpertSessionRequest = FastifyRequest & { expertSession?: ExpertSession };
+
+function resolveRequestSession(
+  repository: ExpertRepository,
+  headers: IncomingHttpHeaders,
+  requireSessionAuth: boolean
+): ExpertSession | undefined {
+  const authorization = getHeader(headers, "authorization");
+  if (authorization?.startsWith("Bearer ")) {
+    return repository.findSessionByToken(authorization.slice("Bearer ".length));
+  }
+  return requireSessionAuth ? undefined : repository.session;
+}
+
+function requireRequestSession(request: FastifyRequest): ExpertSession {
+  const session = (request as ExpertSessionRequest).expertSession;
+  if (!session) {
+    throw new Error("expert session guard was not applied");
+  }
+  return session;
+}
+
+function memberResultError(result: MemberClientResult<ExpertMember>) {
+  if (!result.ok || !result.data) {
+    return {
+      status: result.status === 503 ? 503 : result.status,
+      body: {
+        code: result.errorCode ?? "ADMIN_MEMBER_REJECTED",
+        message: "运营端成员校验未通过"
+      }
+    };
+  }
+  if (result.data.roleType !== "expert") {
+    return {
+      status: 403,
+      body: { code: "EXPERT_MEMBER_ROLE_MISMATCH", message: "当前成员不是专家身份" }
+    };
+  }
+  if (result.data.status !== "active") {
+    return {
+      status: 403,
+      body: { code: "EXPERT_MEMBER_INACTIVE", message: "当前专家成员已停用，不能办理新业务" }
+    };
+  }
+  return undefined;
+}
+
+function profileFromMember(member: ExpertMember): ExpertProfile {
+  return {
+    id: member.memberId,
+    name: member.name,
+    mobileMasked: maskMobile(member.mobile),
+    hospital: member.hospital,
+    department: member.department,
+    title: member.title,
+    specialties: [],
+    status: "active",
+    availableSlots: [],
+    serviceStatus: "available"
+  };
+}
+
+function maskMobile(mobile: string) {
+  return mobile.length >= 7 ? `${mobile.slice(0, 3)}****${mobile.slice(-4)}` : mobile;
+}
+
 function createCaseFromInvitationDelivery(delivery: ExpertInvitationDelivery): ConsultationCase {
   return {
     id: delivery.caseId,
@@ -720,6 +871,7 @@ function createCaseFromInvitationDelivery(delivery: ExpertInvitationDelivery): C
 async function commitExpertAction(
   repository: ExpertRepository,
   doctorClient: DoctorClient,
+  session: ExpertSession,
   params: unknown,
   action: ExpertAction,
   headers: IncomingHttpHeaders
@@ -736,7 +888,7 @@ async function commitExpertAction(
     return undefined;
   }
 
-  if (current.invitedExpertId && current.invitedExpertId !== repository.session.expert.id) {
+  if (current.invitedExpertId && current.invitedExpertId !== session.expert.id) {
     return {
       ok: false as const,
       status: 409,
@@ -753,7 +905,7 @@ async function commitExpertAction(
       receipt.caseId === current.id &&
       receipt.actionType === action.type &&
       receipt.idempotencyKey === actionId &&
-      receipt.expertId === repository.session.expert.id
+      receipt.expertId === session.expert.id
   );
   if (replay) {
     const previousResult = replay.doctorResult as {
@@ -820,7 +972,7 @@ async function commitExpertAction(
     idempotencyKey: actionId,
     caseId: storedCase.id,
     actionType: action.type,
-    expertId: repository.session.expert.id,
+    expertId: session.expert.id,
     status: "accepted",
     doctorResult: doctorCallbackResponse
   });

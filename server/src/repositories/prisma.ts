@@ -14,7 +14,7 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
   await seedIfEmpty(prisma);
 
   const seed = createRepository({ seedCases: [] });
-  const session = await prisma.expertSession.findUnique({ where: { id: seed.session.id } });
+  const sessions = await prisma.expertSession.findMany({ orderBy: { updatedAt: "desc" } });
   const invitations = await prisma.expertInvitation.findMany({ orderBy: { createdAt: "asc" } });
   const cases = await prisma.invitationQueueItem.findMany({ orderBy: { createdAt: "asc" } });
   const invitationReceipts = await prisma.invitationReceipt.findMany({ orderBy: { createdAt: "asc" } });
@@ -26,13 +26,19 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
   const appointmentCandidateOperations = await prisma.appointmentCandidateOperation.findMany({ orderBy: { createdAt: "asc" } });
 
   const repository = createRepository({ seedCases: cases.map((item) => item.caseJson as unknown as ConsultationCase) });
-  if (session) {
-    repository.session = {
-      id: session.id,
-      role: "expert",
-      token: session.token,
-      expert: session.expertJson as unknown as ExpertRepository["session"]["expert"]
-    };
+  repository.sessions = sessions.map((session) => ({
+    id: session.id,
+    role: "expert",
+    token: session.token,
+    expert: session.expertJson as unknown as ExpertRepository["session"]["expert"],
+    ...(session.memberStatus ? { memberStatus: session.memberStatus as "active" | "inactive" | "left" | "paused" } : {}),
+    ...(session.memberRoleType ? { memberRoleType: session.memberRoleType } : {}),
+    ...(session.mobile ? { mobile: session.mobile } : {})
+  }));
+  if (repository.sessions[0]) {
+    repository.session = repository.sessions[0];
+  } else {
+    repository.sessions = [repository.session];
   }
   repository.invitations = invitations.map((item) => {
     const payload = item.payloadJson as Partial<ExpertInvitation> | null;
@@ -96,21 +102,27 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
     };
   }
 
-  repository.saveSession = async () => {
+  repository.saveSession = async (session = repository.session) => {
     await prisma.expertSession.upsert({
-      where: { id: repository.session.id },
+      where: { expertId: session.expert.id },
       update: {
-        expertId: repository.session.expert.id,
-        role: repository.session.role,
-        token: repository.session.token,
-        expertJson: toJson(repository.session.expert)
+        id: session.id,
+        role: session.role,
+        token: session.token,
+        expertJson: toJson(session.expert),
+        memberStatus: session.memberStatus ?? null,
+        memberRoleType: session.memberRoleType ?? null,
+        mobile: session.mobile ?? null
       },
       create: {
-        id: repository.session.id,
-        expertId: repository.session.expert.id,
-        role: repository.session.role,
-        token: repository.session.token,
-        expertJson: toJson(repository.session.expert)
+        id: session.id,
+        expertId: session.expert.id,
+        role: session.role,
+        token: session.token,
+        expertJson: toJson(session.expert),
+        memberStatus: session.memberStatus ?? null,
+        memberRoleType: session.memberRoleType ?? null,
+        mobile: session.mobile ?? null
       }
     });
   };

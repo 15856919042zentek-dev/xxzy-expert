@@ -16,10 +16,10 @@ export interface ExpertSessionResponse {
   expert: ExpertProfile;
 }
 
-export function wechatLogin(code: string) {
-  return request<ExpertSessionResponse, { code: string }>("/api/auth/wechat-login", {
+export function login(data: { mobile: string; password?: string; verificationCode?: string }) {
+  return request<ExpertSessionResponse, { mobile: string; password?: string; verificationCode?: string }>("/api/auth/login", {
     method: "POST",
-    data: { code }
+    data
   });
 }
 

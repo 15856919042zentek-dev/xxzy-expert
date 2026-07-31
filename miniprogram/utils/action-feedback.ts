@@ -12,6 +12,14 @@ export function formatActionError(error: unknown) {
   const statusCode = failure?.statusCode;
   const code = failure?.code;
 
+  if (code === "EXPERT_MEMBER_INACTIVE") {
+    return "账号已停用，请联系运营人员";
+  }
+
+  if (code === "EXPERT_MEMBER_ROLE_MISMATCH") {
+    return "当前账号不是专家身份";
+  }
+
   if (code === "APPOINTMENT_CANDIDATE_EXPIRED") {
     return "候选时段已过期，请刷新后重新选择";
   }
@@ -37,7 +45,7 @@ export function formatActionError(error: unknown) {
   }
 
   if (statusCode === 401) {
-    return "登录状态已失效，请返回工作台重新登录";
+    return "登录状态已失效，请重新登录";
   }
 
   if (statusCode !== undefined && statusCode >= 500) {

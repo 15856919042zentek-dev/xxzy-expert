@@ -1,0 +1,16 @@
+<view class="page login-page">
+  <view class="hero">
+    <view class="hero-title">专家登录</view>
+    <view class="hero-subtitle">使用运营端已激活的专家账号登录</view>
+  </view>
+  <view class="card login-card">
+    <input class="input" type="number" maxlength="11" placeholder="手机号" data-field="mobile" bindinput="onFieldInput" value="{{mobile}}" />
+    <view class="mode-switch">
+      <button class="mode-button {{loginMode === 'password' ? 'active' : ''}}" data-mode="password" bindtap="changeMode">密码登录</button>
+      <button class="mode-button {{loginMode === 'verificationCode' ? 'active' : ''}}" data-mode="verificationCode" bindtap="changeMode">验证码登录</button>
+    </view>
+    <input wx:if="{{loginMode === 'password'}}" class="input" password placeholder="密码" data-field="password" bindinput="onFieldInput" value="{{password}}" />
+    <input wx:else class="input" type="number" maxlength="8" placeholder="验证码" data-field="verificationCode" bindinput="onFieldInput" value="{{verificationCode}}" />
+    <button class="primary-button submit" bindtap="submit" disabled="{{submitting}}">{{submitting ? "登录中..." : "登录"}}</button>
+  </view>
+</view>

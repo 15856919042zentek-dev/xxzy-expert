@@ -65,6 +65,7 @@ export type AppointmentCandidateMutationResult =
 
 export interface ExpertRepository {
   session: ExpertSession;
+  sessions: ExpertSession[];
   invitations: ExpertInvitation[];
   cases: ConsultationCase[];
   appointmentCandidates: AppointmentCandidate[];
@@ -74,7 +75,9 @@ export interface ExpertRepository {
   onboardingDrafts: OnboardingDraftRecord[];
   actionReceipts: ExpertActionReceiptRecord[];
   workbenchState?: WorkbenchStateRecord | undefined;
-  saveSession(): Promise<void>;
+  findSessionByToken(token: string): ExpertSession | undefined;
+  createSession(input: Omit<ExpertSession, "id"> & { id?: string }): ExpertSession;
+  saveSession(session?: ExpertSession): Promise<void>;
   upsertInvitation(invitation: ExpertInvitation): Promise<void>;
   upsertOnboardingDraft(draft: Omit<OnboardingDraftRecord, "updatedAt">): Promise<void>;
   upsertCase(caseItem: ConsultationCase, meta?: { invitationId?: string | undefined; queueItemId?: string | undefined }): Promise<void>;
@@ -131,6 +134,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
       token: "dev-expert-session-token",
       expert
     },
+    sessions: [],
     invitations: [
       {
         id: "inv-1001",
@@ -275,8 +279,34 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
         ]
       }
     ],
-    async saveSession() {
-      return Promise.resolve();
+    findSessionByToken(token) {
+      return repository.sessions.find((session) => session.token === token);
+    },
+    createSession(input) {
+      const session: ExpertSession = {
+        ...input,
+        id: input.id ?? `session-${input.expert.id}-${Date.now()}`
+      };
+      repository.sessions = repository.sessions.filter((item) => item.expert.id !== session.expert.id || item.id === session.id);
+      const index = repository.sessions.findIndex((item) => item.id === session.id);
+      if (index === -1) {
+        repository.sessions.push(session);
+      } else {
+        repository.sessions[index] = session;
+      }
+      repository.session = session;
+      return session;
+    },
+    async saveSession(session = repository.session) {
+      const index = repository.sessions.findIndex((item) => item.id === session.id);
+      if (index === -1) {
+        repository.sessions.push(session);
+      } else {
+        repository.sessions[index] = session;
+      }
+      if (repository.session.id === session.id) {
+        repository.session = session;
+      }
     },
     async upsertInvitation(invitation) {
       const index = repository.invitations.findIndex((item) => item.id === invitation.id || item.inviteCode === invitation.inviteCode);
@@ -439,6 +469,8 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
       return { ok: true, candidate, duplicate: false };
     }
   };
+
+  repository.sessions = [repository.session];
 
   return repository;
 }

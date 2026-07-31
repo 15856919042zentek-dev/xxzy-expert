@@ -8,7 +8,12 @@
   "paths": {
     "/api/auth/wechat-login": {
       "post": {
-        "summary": "专家小程序微信登录"
+        "summary": "已弃用，返回 410；专家端改用手机号登录"
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "专家手机号密码或验证码登录；运营端校验 active 专家成员后签发本端 session"
       }
     },
     "/api/auth/me": {
