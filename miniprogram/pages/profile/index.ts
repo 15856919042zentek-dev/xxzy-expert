@@ -18,11 +18,5 @@ Page({
       statusText: onboardingStatusText(result.expert.status),
       serviceText: serviceStatusText(result.expert.serviceStatus)
     });
-  },
-  openOnboarding() {
-    wx.navigateTo({ url: "/pages/onboarding/index" });
-  },
-  openEdit() {
-    wx.navigateTo({ url: "/pages/profile/edit/index" });
   }
 });

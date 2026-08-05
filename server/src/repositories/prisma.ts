@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
-import type { AppointmentCandidate, ConsultationCase, ExpertInvitation, ExpertInvitationReceipt } from "../domain/contracts.js";
+import type { AppointmentCandidate, ConsultationCase, ExpertInvitation, ExpertInvitationReceipt, ExpertSession } from "../domain/contracts.js";
 import type { WorkbenchSummary } from "../domain/workflow.js";
 import {
   createRepository,
@@ -103,28 +103,7 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
   }
 
   repository.saveSession = async (session = repository.session) => {
-    await prisma.expertSession.upsert({
-      where: { expertId: session.expert.id },
-      update: {
-        id: session.id,
-        role: session.role,
-        token: session.token,
-        expertJson: toJson(session.expert),
-        memberStatus: session.memberStatus ?? null,
-        memberRoleType: session.memberRoleType ?? null,
-        mobile: session.mobile ?? null
-      },
-      create: {
-        id: session.id,
-        expertId: session.expert.id,
-        role: session.role,
-        token: session.token,
-        expertJson: toJson(session.expert),
-        memberStatus: session.memberStatus ?? null,
-        memberRoleType: session.memberRoleType ?? null,
-        mobile: session.mobile ?? null
-      }
-    });
+    await prisma.expertSession.upsert(buildExpertSessionUpsert(session));
   };
 
   repository.upsertInvitation = async (invitation) => {
@@ -413,6 +392,30 @@ export async function createPrismaRepository(prisma = new PrismaClient()): Promi
   };
 
   return repository;
+}
+
+export function buildExpertSessionUpsert(session: ExpertSession) {
+  return {
+    where: { expertId: session.expert.id },
+    update: {
+      role: session.role,
+      token: session.token,
+      expertJson: toJson(session.expert),
+      memberStatus: session.memberStatus ?? null,
+      memberRoleType: session.memberRoleType ?? null,
+      mobile: session.mobile ?? null
+    },
+    create: {
+      id: session.id,
+      expertId: session.expert.id,
+      role: session.role,
+      token: session.token,
+      expertJson: toJson(session.expert),
+      memberStatus: session.memberStatus ?? null,
+      memberRoleType: session.memberRoleType ?? null,
+      mobile: session.mobile ?? null
+    }
+  };
 }
 
 async function reloadCandidateState(prisma: PrismaClient, repository: ExpertRepository) {

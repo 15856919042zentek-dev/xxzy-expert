@@ -45,13 +45,13 @@ describe("expert mobile login page", () => {
     expect(switchTab).toHaveBeenCalledWith({ url: "/pages/workbench/index" });
   });
 
-  it("uses the verification-code credential mode and reports disabled sessions", async () => {
-    const page = createPageContext({ mobile: "13912345678", loginMode: "verificationCode", verificationCode: "123456" });
+  it("reports disabled sessions without exposing a verification-code login mode", async () => {
+    const page = createPageContext({ mobile: "13912345678", password: "valid-password" });
     api.login.mockRejectedValue({ statusCode: 403, code: "EXPERT_MEMBER_INACTIVE" });
 
     await loginPage.submit?.call(page);
 
-    expect(api.login).toHaveBeenCalledWith({ mobile: "13912345678", verificationCode: "123456" });
+    expect(api.login).toHaveBeenCalledWith({ mobile: "13912345678", password: "valid-password" });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ title: "账号已停用，请联系运营人员", icon: "none" }));
     expect(setStorageSync).not.toHaveBeenCalled();
   });
@@ -62,8 +62,6 @@ function createPageContext(overrides: Record<string, unknown> = {}) {
     data: {
       mobile: "",
       password: "",
-      verificationCode: "",
-      loginMode: "password",
       submitting: false,
       ...overrides
     },

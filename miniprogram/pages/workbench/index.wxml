@@ -82,7 +82,6 @@
     <view class="section-title">快捷入口</view>
     <view class="quick-grid">
       <button class="secondary-button" bindtap="openPendingOpinion">会诊列表</button>
-      <button class="secondary-button" bindtap="openOnboarding">入驻资料</button>
     </view>
   </view>
 </view>

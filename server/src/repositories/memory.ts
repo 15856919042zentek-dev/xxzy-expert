@@ -285,7 +285,7 @@ export function createRepository(options: CreateRepositoryOptions = {}): ExpertR
     createSession(input) {
       const session: ExpertSession = {
         ...input,
-        id: input.id ?? `session-${input.expert.id}-${Date.now()}`
+        id: input.id ?? `session-${input.expert.id}`
       };
       repository.sessions = repository.sessions.filter((item) => item.expert.id !== session.expert.id || item.id === session.id);
       const index = repository.sessions.findIndex((item) => item.id === session.id);

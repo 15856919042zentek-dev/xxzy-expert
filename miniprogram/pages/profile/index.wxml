@@ -27,9 +27,4 @@
     <view class="muted slots-label">可接诊时间</view>
     <view wx:for="{{expert.availableSlots}}" wx:key="*this" class="slot">{{item}}</view>
   </view>
-
-  <view class="button-row">
-    <button class="secondary-button" bindtap="openOnboarding">入驻资料</button>
-    <button class="primary-button" bindtap="openEdit">编辑资料</button>
-  </view>
 </view>

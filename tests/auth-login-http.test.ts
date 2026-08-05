@@ -38,31 +38,18 @@ describe("expert mobile authentication", () => {
     }
   });
 
-  it("accepts a verification-code credential and rejects invalid credentials", async () => {
+  it("rejects verification-code credentials because Alpha only supports passwords", async () => {
     const memberClient = createMemberClient();
-    memberClient.authenticate.mockResolvedValueOnce({ ok: false, status: 401, errorCode: "MEMBER_CREDENTIAL_INVALID" });
     const app = buildServer(createRepository(), { memberClient } as never);
 
     try {
-      const rejected = await app.inject({
-        method: "POST",
-        url: "/api/auth/login",
-        payload: { mobile: "13912345678", verificationCode: "000000" }
-      });
-      expect(rejected.statusCode).toBe(401);
-      expect(rejected.json()).toMatchObject({ code: "MEMBER_CREDENTIAL_INVALID" });
-
-      const accepted = await app.inject({
+      const response = await app.inject({
         method: "POST",
         url: "/api/auth/login",
         payload: { mobile: "13912345678", verificationCode: "123456" }
       });
-      expect(accepted.statusCode).toBe(200);
-      expect(memberClient.authenticate).toHaveBeenLastCalledWith({
-        role: "expert",
-        mobile: "13912345678",
-        verificationCode: "123456"
-      });
+      expect(response.statusCode).toBe(400);
+      expect(memberClient.authenticate).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }

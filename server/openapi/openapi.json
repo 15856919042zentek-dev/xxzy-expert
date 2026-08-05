@@ -13,7 +13,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "summary": "专家手机号密码或验证码登录；运营端校验 active 专家成员后签发本端 session"
+        "summary": "专家手机号密码登录；运营端校验 active 专家成员后签发本端 session"
       }
     },
     "/api/auth/me": {
@@ -33,12 +33,14 @@
     },
     "/api/expert-invitations/{code}/claim": {
       "post": {
-        "summary": "专家绑定入驻邀约"
+        "summary": "历史兼容接口，Alpha 主流程不使用专家认领",
+        "deprecated": true
       }
     },
     "/api/experts/{id}/profile": {
       "post": {
-        "summary": "专家提交或更新入驻资料"
+        "summary": "历史兼容接口，Alpha 专家档案由运营端成员中心维护",
+        "deprecated": true
       }
     },
     "/api/cases": {

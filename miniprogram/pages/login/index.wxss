@@ -17,28 +17,6 @@
   font-size: 30rpx;
 }
 
-.mode-switch {
-  display: flex;
-  gap: 16rpx;
-  margin-top: 22rpx;
-}
-
-.mode-button {
-  flex: 1;
-  margin: 0;
-  border: 1rpx solid #cbdcf2;
-  border-radius: 4rpx;
-  background: #f4f8ff;
-  color: #47627f;
-  font-size: 28rpx;
-}
-
-.mode-button.active {
-  border-color: #1665d8;
-  background: #eaf3ff;
-  color: #1665d8;
-}
-
 .submit {
   margin-top: 36rpx;
 }

@@ -78,9 +78,6 @@ Page({
   openPendingOpinion() {
     wx.switchTab({ url: "/pages/cases/list/index" });
   },
-  openOnboarding() {
-    wx.navigateTo({ url: "/pages/onboarding/index" });
-  },
   retryLoad() {
     void this.bootstrap();
   }

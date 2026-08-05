@@ -7,10 +7,8 @@
     "pages/cases/review/index",
     "pages/cases/appointment/index",
     "pages/cases/opinion/index",
-    "pages/onboarding/index",
     "pages/messages/index",
-    "pages/profile/index",
-    "pages/profile/edit/index"
+    "pages/profile/index"
   ],
   "window": {
     "navigationBarTitleText": "乡贤助医专家端",

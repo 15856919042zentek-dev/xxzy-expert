@@ -72,12 +72,9 @@ const opinionSchema = z.object({
 const loginSchema = z
   .object({
     mobile: z.string().trim().regex(/^1\d{10}$/, "mobile must be a valid mainland China phone number"),
-    password: z.string().min(1).optional(),
-    verificationCode: z.string().min(1).optional()
+    password: z.string().min(1)
   })
-  .refine((body) => Boolean(body.password) !== Boolean(body.verificationCode), {
-    message: "password or verificationCode is required"
-  });
+  .strict();
 
 const profileSchema = z.object({
   hospital: z.string().min(1),
@@ -209,11 +206,18 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   );
 
   app.post("/api/auth/login", async (request, reply) => {
-    const credentials = loginSchema.parse(request.body);
+    const parsedCredentials = loginSchema.safeParse(request.body);
+    if (!parsedCredentials.success) {
+      return reply.code(400).send({
+        code: "EXPERT_LOGIN_INPUT_INVALID",
+        message: "请输入手机号和密码"
+      });
+    }
+    const credentials = parsedCredentials.data;
     const memberResult = await memberClient.authenticate({
       role: "expert",
       mobile: credentials.mobile,
-      ...(credentials.password ? { password: credentials.password } : { verificationCode: credentials.verificationCode! })
+      password: credentials.password
     });
     const blocked = memberResultError(memberResult);
     if (blocked) {
@@ -315,6 +319,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   app.post("/api/expert-invitations/:code/claim", async (request, reply) => {
+    reply.header("deprecation", "true");
     const { code } = z.object({ code: z.string() }).parse(request.params);
     const idempotencyKey = getHeader(request.headers, "x-idempotency-key") ?? createActionId(code, "accept");
     const adminResult = await adminClient.claimInvitation(code, repository.session.expert.id, idempotencyKey);
@@ -338,6 +343,7 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
   });
 
   app.post("/api/experts/:id/profile", { preHandler: expertSessionGuard }, async (request, reply) => {
+    reply.header("deprecation", "true");
     const session = requireRequestSession(request);
     const { id } = z.object({ id: z.string() }).parse(request.params);
     if (id !== session.expert.id) {

@@ -6,8 +6,8 @@
 
 - 原生微信小程序 + TypeScript 工程骨架。
 - Fastify + TypeScript 专家端后端 API 骨架。
-- 微信登录/会话占位。
-- 专家入驻绑定、资料提交、审核状态页面骨架。
+- 手机号密码登录与本端 session。
+- 专家档案由运营端成员中心创建和维护；历史入驻绑定接口不作为 Alpha 主流程。
 - 工作台、会诊列表、会诊详情、预审操作、预约确认、提交建议页面骨架。
 - 工作台展示医生直接推送的待处理邀约队列。
 - 接收医生端后端 `POST /api/internal/invitations` 投递的专家邀约。
@@ -91,24 +91,23 @@ npm run mp:preview
 
 使用微信开发者工具导入本仓库根目录，保持 `project.config.json` 的 `touristappid` 占位，并在本地开发设置中开启“不校验合法域名、web-view、TLS 版本以及 HTTPS 证书”。启动专家 API 后，将小程序 API 地址保持为 `http://127.0.0.1:4102`。
 
-1. 打开“专家登录”，使用运营端已激活成员的手机号和密码或验证码登录；运营端停用、离职或角色不匹配时不得进入工作台。
-2. 打开“我的 - 入驻资料”，依次查看邀请码、绑定邀约并提交医院、科室、职称、专长和可接诊时间。按钮提交中会禁用，失败时给出可重试提示。
-3. 打开“工作台”，确认医生推送的待处理邀约、待预审/已预约/待建议计数；下拉刷新或点击错误状态中的“重新加载”。
-4. 打开“会诊 - 待预审 - 查看详情”，核对病例摘要、附件和流程留痕；点击附件时由小程序原生预览受控 URL。
-5. 进入“预审处理”，验证要求补充资料、接受和婉拒的必填校验；连续点击时仅接受一次提交，`409` 会显示“该操作已处理”。
-6. 接受后进入“会诊预约”，一次提供 1-5 个可用候选时段；待医生选择并锁定后，从详情进入“结构化会诊建议”，填写诊断建议和治疗参考后提交。运营质控退回后的整改仅由医生处理，专家端不提供整改入口。
+1. 打开“专家登录”，使用运营端创建且处于 active 状态的专家手机号和密码登录；停用、离职或角色不匹配时不得进入工作台。
+2. 打开“工作台”，确认医生推送的待处理邀约、待预审/已预约/待建议计数；下拉刷新或点击错误状态中的“重新加载”。
+3. 打开“会诊 - 待预审 - 查看详情”，核对病例摘要、附件和流程留痕；点击附件时由小程序原生预览受控 URL。
+4. 进入“预审处理”，验证要求补充资料、接受和婉拒的必填校验；连续点击时仅接受一次提交，`409` 会显示“该操作已处理”。
+5. 接受后进入“会诊预约”，一次提供 1-5 个可用候选时段；待医生选择并锁定后，从详情进入“结构化会诊建议”，填写诊断建议和治疗参考后提交。运营质控退回后的整改仅由医生处理，专家端不提供整改入口。
 
 本地持久化验收需要专家 PostgreSQL 在 `127.0.0.1:5435` 可用。未启动数据库时，可用 `EXPERT_DATABASE_URL='' npm run start:api` 启动内存仓库，仅验证小程序 API 连通、工作台和脱敏病例读取；不要将该模式用于三端状态联调。
 
 ## 当前 API 路径
 
-- `POST /api/auth/login`：`{ mobile, password }` 或 `{ mobile, verificationCode }`，运营端确认 `role: expert` 且 `status: active` 后签发本端 session。
+- `POST /api/auth/login`：`{ mobile, password }`，运营端确认 `role: expert` 且 `status: active` 后签发本端 session。
 - `POST /api/auth/wechat-login`：已弃用，返回 `410 WECHAT_LOGIN_DEPRECATED`。
 - `GET /api/auth/me`
 - `GET /api/workbench`
 - `GET /api/expert-invitations/:code`
-- `POST /api/expert-invitations/:code/claim`
-- `POST /api/experts/:id/profile`
+- `POST /api/expert-invitations/:code/claim`：历史兼容接口，Alpha 主流程不展示认领入口。
+- `POST /api/experts/:id/profile`：历史兼容接口，专家档案由运营端成员中心创建和维护。
 - `GET /api/cases`
 - `GET /api/cases/:id`
 - `POST /api/cases/:id/request-more-info`

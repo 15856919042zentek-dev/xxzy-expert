@@ -19,7 +19,7 @@ export interface MemberClientResult<T> {
 }
 
 export interface MemberClient {
-  authenticate(input: { role: "expert"; mobile: string; password?: string; verificationCode?: string }): Promise<MemberClientResult<ExpertMember>>;
+  authenticate(input: { role: "expert"; mobile: string; password: string }): Promise<MemberClientResult<ExpertMember>>;
   getStatus(input: { role: "expert"; memberId: string; mobile?: string }): Promise<MemberClientResult<ExpertMember>>;
 }
 
