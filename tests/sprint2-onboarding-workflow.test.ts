@@ -99,6 +99,7 @@ describe("Sprint 2 expert onboarding and persistence workflow", () => {
         title: "主任医师",
         specialties: ["糖尿病", "高血压"],
         availableSlots: ["周二 09:00-11:00"]
+        , availabilityConsent: true
       }
     });
 

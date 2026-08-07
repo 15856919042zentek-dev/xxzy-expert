@@ -1,22 +1,7 @@
 <view class="page">
   <view class="hero">
-    <view class="hero-title">专家入驻绑定</view>
-    <view class="hero-subtitle">通过运营发放的邀请码绑定专家身份，提交资料后等待审核激活。</view>
-  </view>
-
-  <view class="card">
-    <view class="section-title">邀请码</view>
-    <view class="field">
-      <input class="input" value="{{inviteCode}}" bindinput="onCodeInput" placeholder="请输入邀请码" />
-    </view>
-    <view class="button-row">
-      <button class="secondary-button" bindtap="queryInvitation" disabled="{{submitting}}">查看邀约</button>
-      <button class="primary-button" bindtap="claim" disabled="{{submitting}}">{{submitting ? "正在绑定..." : "绑定邀约"}}</button>
-    </view>
-    <view wx:if="{{invitation}}" class="invite-info">
-      <view>{{invitation.expertName}} · {{invitation.mobileMasked}}</view>
-      <view class="muted">{{invitation.source}} · {{invitation.status}}</view>
-    </view>
+    <view class="hero-title">首次完善专家资料</view>
+    <view class="hero-subtitle">资料由运营端创建维护，完成补充并同意接诊后即可办理会诊。</view>
   </view>
 
   <view class="card">
@@ -41,6 +26,10 @@
       <view class="label">可接诊时间</view>
       <textarea class="textarea" value="{{availableSlots}}" data-field="availableSlots" bindinput="onFieldInput" />
     </view>
-    <button class="primary-button submit" bindtap="submitProfile" disabled="{{submitting}}">{{submitting ? "正在提交..." : "提交入驻资料"}}</button>
+    <label class="consent-row">
+      <checkbox value="consent" checked="{{availabilityConsent}}" bindchange="onConsentChange" />
+      <text>我同意参与乡贤助医远程会诊服务并接受接诊安排</text>
+    </label>
+    <button class="primary-button submit" bindtap="submitProfile" disabled="{{submitting}}">{{submitting ? "正在提交..." : "完成资料并开通接诊"}}</button>
   </view>
 </view>

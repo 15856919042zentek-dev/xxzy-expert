@@ -91,8 +91,9 @@ npm run mp:preview
 
 使用微信开发者工具导入本仓库根目录，保持 `project.config.json` 的 `touristappid` 占位，并在本地开发设置中开启“不校验合法域名、web-view、TLS 版本以及 HTTPS 证书”。启动专家 API 后，将小程序 API 地址保持为 `http://127.0.0.1:4102`。
 
-1. 打开“专家登录”，使用运营端创建且处于 active 状态的专家手机号和密码登录；停用、离职或角色不匹配时不得进入工作台。
-2. 打开“工作台”，确认医生推送的待处理邀约、待预审/已预约/待建议计数；下拉刷新或点击错误状态中的“重新加载”。
+1. 打开“专家登录”，使用运营端创建且账号状态为 active 的专家手机号和密码登录；账号 active 只表示允许登录，不等于可接诊。
+2. 首次登录或服务状态为 offline/incomplete 时进入“首次完善专家资料”，填写医院、科室、职称、专长、可接诊时间并勾选接诊同意；提交成功后由运营端同步为 `available`。
+3. 进入“工作台”，确认可接诊专家才能看到医生推送的待处理邀约、待预审/已预约/待建议计数；下拉刷新或点击错误状态中的“重新加载”。
 3. 打开“会诊 - 待预审 - 查看详情”，核对病例摘要、附件和流程留痕；点击附件时由小程序原生预览受控 URL。
 4. 进入“预审处理”，验证要求补充资料、接受和婉拒的必填校验；连续点击时仅接受一次提交，`409` 会显示“该操作已处理”。
 5. 接受后进入“会诊预约”，一次提供 1-5 个可用候选时段；待医生选择并锁定后，从详情进入“结构化会诊建议”，填写诊断建议和治疗参考后提交。运营质控退回后的整改仅由医生处理，专家端不提供整改入口。
@@ -101,13 +102,13 @@ npm run mp:preview
 
 ## 当前 API 路径
 
-- `POST /api/auth/login`：`{ mobile, password }`，运营端确认 `role: expert` 且 `status: active` 后签发本端 session。
+- `POST /api/auth/login`：`{ mobile, password }`，运营端确认 `role: expert` 且账号 `status: active` 后签发本端 session；响应中的 `onboardingStatus/serviceStatus/availabilityConsent` 决定是否需要首次完善资料。
 - `POST /api/auth/wechat-login`：已弃用，返回 `410 WECHAT_LOGIN_DEPRECATED`。
 - `GET /api/auth/me`
 - `GET /api/workbench`
 - `GET /api/expert-invitations/:code`
 - `POST /api/expert-invitations/:code/claim`：历史兼容接口，Alpha 主流程不展示认领入口。
-- `POST /api/experts/:id/profile`：历史兼容接口，专家档案由运营端成员中心创建和维护。
+- `POST /api/experts/:id/profile`：兼容资料同步接口，要求 `availabilityConsent: true`；专家档案主数据仍由运营端维护，成功响应以运营端返回的 `serviceStatus` 为准。
 - `GET /api/cases`
 - `GET /api/cases/:id`
 - `POST /api/cases/:id/request-more-info`

@@ -9,7 +9,14 @@ export interface ExpertMember {
   title: string;
   status: "active" | "inactive" | "left" | "paused";
   roleType: string;
+  onboardingStatus?: ExpertProfileOnboardingStatus | undefined;
+  serviceStatus?: "available" | "busy" | "offline" | "paused" | undefined;
+  availabilityConsent?: boolean | undefined;
+  specialties?: string[] | undefined;
+  availableSlots?: string[] | undefined;
 }
+
+type ExpertProfileOnboardingStatus = "invited" | "profile_submitted" | "under_review" | "active" | "paused" | "rejected";
 
 export interface MemberClientResult<T> {
   ok: boolean;
@@ -31,7 +38,12 @@ const memberSchema = z.object({
   department: z.string(),
   title: z.string(),
   status: z.enum(["active", "inactive", "left", "paused"]),
-  roleType: z.string()
+  roleType: z.string(),
+  onboardingStatus: z.enum(["invited", "profile_submitted", "under_review", "active", "paused", "rejected"]).optional(),
+  serviceStatus: z.enum(["available", "busy", "offline", "paused"]).optional(),
+  availabilityConsent: z.boolean().optional(),
+  specialties: z.array(z.string()).optional(),
+  availableSlots: z.array(z.string()).optional()
 });
 
 const memberResponseSchema = z.union([memberSchema, z.object({ member: memberSchema })]).transform((value) =>

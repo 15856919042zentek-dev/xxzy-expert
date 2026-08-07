@@ -13,6 +13,10 @@
   </view>
 
   <view wx:if="{{!loading && !error}}" class="stats">
+    <view wx:if="{{onboardingRequired}}" class="card state-card">
+      请先完善资料并同意接诊，完成后才能处理新的会诊邀约。
+      <button class="primary-button" bindtap="openOnboarding">完善资料</button>
+    </view>
     <view class="stat-item">
       <view class="stat-value">{{todoCounts.pendingReview}}</view>
       <view class="stat-label">待预审</view>

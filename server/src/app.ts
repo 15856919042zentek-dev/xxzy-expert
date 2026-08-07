@@ -81,7 +81,8 @@ const profileSchema = z.object({
   department: z.string().min(1),
   title: z.string().min(1),
   specialties: z.array(z.string()).min(1),
-  availableSlots: z.array(z.string()).default([])
+  availableSlots: z.array(z.string()).default([]),
+  availabilityConsent: z.literal(true, { error: "必须同意参与会诊并允许接诊" })
 });
 
 const attachmentSchema = z.object({
@@ -174,6 +175,9 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     if (session.memberRoleType && session.memberRoleType !== "expert") {
       return reply.code(403).send({ code: "EXPERT_MEMBER_ROLE_MISMATCH", message: "当前成员不是专家身份" });
     }
+    if (!isAvailableForConsultation(session.expert)) {
+      return reply.code(403).send({ code: "EXPERT_AVAILABILITY_REQUIRED", message: "请先补充资料并同意接诊后再办理会诊" });
+    }
     if (!requireMemberValidation) {
       return;
     }
@@ -190,6 +194,9 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     session.memberRoleType = memberResult.data!.roleType;
     session.mobile = memberResult.data!.mobile;
     session.expert = { ...session.expert, ...profileFromMember(memberResult.data!) };
+    if (!isAvailableForConsultation(session.expert)) {
+      return reply.code(403).send({ code: "EXPERT_AVAILABILITY_REQUIRED", message: "请先补充资料并同意接诊后再办理会诊" });
+    }
     await repository.saveSession(session);
   };
 
@@ -250,11 +257,18 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       }
     }
     await refreshAdminOnboardingStatus(repository, adminClient, session);
-    const summary = summarizeWorkbench(repository.cases.filter((item) => item.invitedExpertId === session.expert.id));
+    const summary = isAvailableForConsultation(session.expert)
+      ? summarizeWorkbench(repository.cases.filter((item) => item.invitedExpertId === session.expert.id))
+      : {
+          pendingInvites: [],
+          scheduledAppointments: [],
+          todoCounts: { pendingReview: 0, scheduled: 0, pendingOpinion: 0, needsMoreInfo: 0 }
+        };
     await repository.saveWorkbenchState(summary);
 
     return {
       expert: session.expert,
+      onboardingRequired: !isAvailableForConsultation(session.expert),
       ...summary
     };
   });
@@ -350,7 +364,11 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
       return reply.code(404).send({ message: "Expert not found" });
     }
 
-    const body = profileSchema.parse(request.body);
+    const parsedProfile = profileSchema.safeParse(request.body);
+    if (!parsedProfile.success) {
+      return reply.code(400).send({ code: "EXPERT_ONBOARDING_INPUT_INVALID", message: "资料完整且必须同意接诊" });
+    }
+    const body = parsedProfile.data;
     const idempotencyKey = getHeader(request.headers, "x-idempotency-key") ?? createActionId(id, "submit_opinion");
     const adminResult = await adminClient.submitOnboardingProfile(
       id,
@@ -718,8 +736,9 @@ async function refreshAdminOnboardingStatus(repository: ExpertRepository, adminC
 
   session.expert = {
     ...session.expert,
-    status: adminResult.data.status,
-    serviceStatus: adminResult.data.serviceStatus
+      status: adminResult.data.status,
+    serviceStatus: adminResult.data.serviceStatus,
+    ...(adminResult.data.availabilityConsent === undefined ? {} : { availabilityConsent: adminResult.data.availabilityConsent })
   };
   await repository.saveSession(session);
 }
@@ -828,6 +847,7 @@ function memberResultError(result: MemberClientResult<ExpertMember>) {
 }
 
 function profileFromMember(member: ExpertMember): ExpertProfile {
+  const serviceStatus = member.serviceStatus ?? (member.onboardingStatus && member.onboardingStatus !== "active" ? "offline" : "available");
   return {
     id: member.memberId,
     name: member.name,
@@ -835,11 +855,16 @@ function profileFromMember(member: ExpertMember): ExpertProfile {
     hospital: member.hospital,
     department: member.department,
     title: member.title,
-    specialties: [],
-    status: "active",
-    availableSlots: [],
-    serviceStatus: "available"
+    specialties: member.specialties ?? [],
+    status: member.onboardingStatus ?? "active",
+    availableSlots: member.availableSlots ?? [],
+    serviceStatus,
+    ...(member.availabilityConsent === undefined ? {} : { availabilityConsent: member.availabilityConsent })
   };
+}
+
+function isAvailableForConsultation(expert: ExpertProfile) {
+  return expert.serviceStatus === "available" && (expert.availabilityConsent !== false);
 }
 
 function maskMobile(mobile: string) {

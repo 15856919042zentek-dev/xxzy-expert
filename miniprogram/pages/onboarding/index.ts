@@ -1,10 +1,9 @@
-import { claimInvitation, getInvitation, submitExpertProfile } from "../../services/api";
+import { getCurrentExpert, submitExpertProfile } from "../../services/api";
 import type { ExpertInvitation, ExpertProfile } from "../../types/contracts";
 import { canStartAction, formatActionError } from "../../utils/action-feedback";
 
 Page({
   data: {
-    inviteCode: "QYXY-2026",
     invitation: null as ExpertInvitation | null,
     expert: null as ExpertProfile | null,
     hospital: "安徽省中医院",
@@ -12,50 +11,37 @@ Page({
     title: "主任医师",
     specialties: "糖尿病, 高血压, 慢病综合管理",
     availableSlots: "周二 09:00-11:00, 周四 14:00-16:00",
-    submitting: false
+    submitting: false,
+    availabilityConsent: false
   },
-  onCodeInput(event: WechatMiniprogram.Input) {
-    this.setData({ inviteCode: event.detail.value });
+  onLoad() {
+    void this.loadExpert();
+  },
+  async loadExpert() {
+    try {
+      const result = await getCurrentExpert();
+      this.setData({ expert: result.expert, hospital: result.expert.hospital, department: result.expert.department, title: result.expert.title });
+    } catch (error) {
+      wx.showToast({ title: formatActionError(error), icon: "none" });
+    }
   },
   onFieldInput(event: WechatMiniprogram.Input) {
     const field = event.currentTarget.dataset.field as string;
     this.setData({ [field]: event.detail.value });
   },
-  async queryInvitation() {
-    if (!this.data.inviteCode.trim()) {
-      wx.showToast({ title: "请输入邀请码", icon: "none" });
-      return;
-    }
-    if (!canStartAction(this.data.submitting)) return;
-    this.setData({ submitting: true });
-    try {
-      const invitation = await getInvitation(this.data.inviteCode.trim());
-      this.setData({ invitation });
-    } catch (error) {
-      wx.showToast({ title: formatActionError(error), icon: "none" });
-    } finally {
-      this.setData({ submitting: false });
-    }
-  },
-  async claim() {
-    if (!this.data.inviteCode.trim()) {
-      wx.showToast({ title: "请输入邀请码", icon: "none" });
-      return;
-    }
-    if (!canStartAction(this.data.submitting)) return;
-    this.setData({ submitting: true });
-    try {
-      const result = await claimInvitation(this.data.inviteCode.trim());
-      this.setData({ invitation: result.invitation, expert: result.expert });
-      wx.showToast({ title: "已绑定邀约" });
-    } catch (error) {
-      wx.showToast({ title: formatActionError(error), icon: "none" });
-    } finally {
-      this.setData({ submitting: false });
-    }
+  onConsentChange(event: WechatMiniprogram.BaseEvent & { detail: { value: string[] } }) {
+    this.setData({ availabilityConsent: event.detail.value.includes("consent") });
   },
   async submitProfile() {
-    const expertId = this.data.expert?.id ?? "expert-001";
+    const expertId = this.data.expert?.id;
+    if (!expertId) {
+      wx.showToast({ title: "请先登录后再补充资料", icon: "none" });
+      return;
+    }
+    if (!this.data.availabilityConsent) {
+      wx.showToast({ title: "请先同意参与会诊并允许接诊", icon: "none" });
+      return;
+    }
     if (!canStartAction(this.data.submitting)) return;
     this.setData({ submitting: true });
     try {
@@ -64,10 +50,12 @@ Page({
         department: this.data.department,
         title: this.data.title,
         specialties: splitList(this.data.specialties),
-        availableSlots: splitList(this.data.availableSlots)
+        availableSlots: splitList(this.data.availableSlots),
+        availabilityConsent: true
       });
       this.setData({ expert });
-      wx.showToast({ title: "资料已提交" });
+      wx.showToast({ title: "已完成资料补充，可接诊" });
+      wx.switchTab({ url: "/pages/workbench/index" });
     } catch (error) {
       wx.showToast({ title: formatActionError(error), icon: "none" });
     } finally {

@@ -15,7 +15,8 @@ Page({
     },
     loading: true,
     error: "",
-    serviceText: ""
+    serviceText: "",
+    onboardingRequired: false
   },
   onLoad() {
     void this.bootstrap();
@@ -52,8 +53,12 @@ Page({
         scheduledAppointments: result.scheduledAppointments,
         todoCounts: result.todoCounts,
         serviceText: serviceStatusText(result.expert.serviceStatus),
+        onboardingRequired: result.onboardingRequired ?? false,
         error: ""
       });
+      if (result.onboardingRequired) {
+        wx.navigateTo({ url: "/pages/onboarding/index" });
+      }
     } catch (error) {
       if (isSessionError(error)) {
         wx.removeStorageSync("expert_token");
@@ -77,6 +82,9 @@ Page({
   },
   openPendingOpinion() {
     wx.switchTab({ url: "/pages/cases/list/index" });
+  },
+  openOnboarding() {
+    wx.navigateTo({ url: "/pages/onboarding/index" });
   },
   retryLoad() {
     void this.bootstrap();

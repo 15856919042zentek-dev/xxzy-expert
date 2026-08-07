@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/login/index",
+    "pages/onboarding/index",
     "pages/workbench/index",
     "pages/cases/list/index",
     "pages/cases/detail/index",

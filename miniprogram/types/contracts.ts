@@ -22,6 +22,7 @@ export interface ExpertProfile {
   status: ExpertOnboardingStatus;
   availableSlots: string[];
   serviceStatus: "available" | "busy" | "offline" | "paused";
+  availabilityConsent?: boolean;
 }
 
 export interface ExpertInvitation {
@@ -155,6 +156,7 @@ export interface ConsultationCase {
 
 export interface WorkbenchResponse {
   expert: ExpertProfile;
+  onboardingRequired?: boolean;
   pendingInvites: ConsultationCase[];
   scheduledAppointments: ConsultationCase[];
   todoCounts: {

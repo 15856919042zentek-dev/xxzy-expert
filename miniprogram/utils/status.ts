@@ -23,10 +23,10 @@ export function consultationStatusText(status: ConsultationStatus): string {
 
 export function onboardingStatusText(status: ExpertOnboardingStatus): string {
   const map: Record<ExpertOnboardingStatus, string> = {
-    invited: "已邀请",
-    profile_submitted: "资料已提交",
-    under_review: "审核中",
-    active: "已激活",
+    invited: "待完善资料",
+    profile_submitted: "待完善资料",
+    under_review: "待完善资料",
+    active: "可接诊",
     paused: "暂停接诊",
     rejected: "审核未通过"
   };

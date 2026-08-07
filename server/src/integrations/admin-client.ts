@@ -16,6 +16,7 @@ export interface AdminClaimInvitationResult {
 export interface AdminOnboardingStatus {
   status: ExpertProfile["status"];
   serviceStatus: ExpertProfile["serviceStatus"];
+  availabilityConsent?: boolean | undefined;
 }
 
 export interface AdminClient {
@@ -157,7 +158,8 @@ function createUnavailableAdminClient(): AdminClient {
 
 const onboardingStatusSchema = z.object({
   status: z.enum(["invited", "profile_submitted", "under_review", "active", "paused", "rejected"]),
-  serviceStatus: z.enum(["available", "busy", "offline", "paused"])
+  serviceStatus: z.enum(["available", "busy", "offline", "paused"]),
+  availabilityConsent: z.boolean().optional()
 });
 
 const expertProfileSchema = z.object({

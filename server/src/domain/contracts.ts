@@ -24,6 +24,7 @@ export interface ExpertProfile {
   status: ExpertOnboardingStatus;
   availableSlots: string[];
   serviceStatus: "available" | "busy" | "offline" | "paused";
+  availabilityConsent?: boolean;
 }
 
 export interface ExpertInvitation {

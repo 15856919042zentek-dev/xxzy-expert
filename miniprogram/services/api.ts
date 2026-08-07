@@ -41,7 +41,7 @@ export function claimInvitation(code: string) {
   });
 }
 
-export function submitExpertProfile(expertId: string, data: Partial<ExpertProfile>) {
+export function submitExpertProfile(expertId: string, data: Partial<ExpertProfile> & { availabilityConsent: true }) {
   return request<ExpertProfile, Partial<ExpertProfile>>(`/api/experts/${expertId}/profile`, {
     method: "POST",
     data

@@ -160,9 +160,63 @@ describe("expert mobile authentication", () => {
       await app.close();
     }
   });
+
+  it("keeps an invited offline expert out of consultation actions", async () => {
+    const repository = createRepository();
+    repository.cases[0]!.invitedExpertId = "expert-member-001";
+    const memberClient = createMemberClient({ onboardingStatus: "invited", serviceStatus: "offline", availabilityConsent: false });
+    const app = buildServer(repository, { memberClient, requireMemberValidation: true } as never);
+
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { mobile: "13912345678", password: "valid-password" }
+      });
+      expect(login.statusCode).toBe(200);
+      expect(login.json()).toMatchObject({ expert: { status: "invited", serviceStatus: "offline", availabilityConsent: false } });
+
+      const workbench = await app.inject({
+        method: "GET",
+        url: "/api/workbench",
+        headers: { authorization: `Bearer ${login.json().token}` }
+      });
+      expect(workbench.statusCode).toBe(200);
+      expect(workbench.json()).toMatchObject({ onboardingRequired: true, expert: { serviceStatus: "offline" } });
+
+      const accept = await app.inject({
+        method: "POST",
+        url: "/api/cases/case-1001/accept",
+        headers: { authorization: `Bearer ${login.json().token}` },
+        payload: {}
+      });
+      expect(accept.statusCode).toBe(403);
+      expect(accept.json()).toMatchObject({ code: "EXPERT_AVAILABILITY_REQUIRED" });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("requires availability consent when submitting the first-login profile", async () => {
+    const repository = createRepository();
+    const adminClient = { submitOnboardingProfile: vi.fn(), claimInvitation: vi.fn(), getOnboardingStatus: vi.fn() };
+    const app = buildServer(repository, { adminClient } as never);
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/experts/expert-001/profile",
+        headers: { authorization: "Bearer dev-expert-session-token" },
+        payload: { hospital: "医院", department: "科室", title: "职称", specialties: ["专长"], availableSlots: [] }
+      });
+      expect(response.statusCode).toBe(400);
+      expect(adminClient.submitOnboardingProfile).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
 });
 
-function createMemberClient(overrides: { status?: string; roleType?: string } = {}) {
+function createMemberClient(overrides: { status?: string; roleType?: string; onboardingStatus?: string; serviceStatus?: string; availabilityConsent?: boolean } = {}) {
   const member = {
     memberId: "expert-member-001",
     name: "张五",
@@ -171,7 +225,10 @@ function createMemberClient(overrides: { status?: string; roleType?: string } = 
     department: "心内科",
     title: "主任医师",
     status: overrides.status ?? "active",
-    roleType: overrides.roleType ?? "expert"
+    roleType: overrides.roleType ?? "expert",
+    ...(overrides.onboardingStatus ? { onboardingStatus: overrides.onboardingStatus } : {}),
+    ...(overrides.serviceStatus ? { serviceStatus: overrides.serviceStatus } : {}),
+    ...(overrides.availabilityConsent === undefined ? {} : { availabilityConsent: overrides.availabilityConsent })
   };
   return {
     authenticate: vi.fn().mockResolvedValue({ ok: true, status: 200, data: member }),
