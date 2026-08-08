@@ -38,6 +38,36 @@ describe("expert mobile authentication", () => {
     }
   });
 
+  it("allows a pending expert to log in only to complete first-login onboarding", async () => {
+    const memberClient = createMemberClient({ status: "pending", onboardingStatus: "invited", serviceStatus: "offline", availabilityConsent: false });
+    const app = buildServer(createRepository(), { memberClient } as never);
+
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { mobile: "13912345678", password: "valid-password" }
+      });
+
+      expect(login.statusCode).toBe(200);
+      expect(login.json()).toMatchObject({
+        role: "expert",
+        expert: { id: "expert-member-001", status: "invited", serviceStatus: "offline" }
+      });
+
+      const accept = await app.inject({
+        method: "POST",
+        url: "/api/cases/case-1001/accept",
+        headers: { authorization: `Bearer ${login.json().token}` },
+        payload: {}
+      });
+      expect(accept.statusCode).toBe(403);
+      expect(accept.json()).toMatchObject({ code: "EXPERT_MEMBER_INACTIVE" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects verification-code credentials because Alpha only supports passwords", async () => {
     const memberClient = createMemberClient();
     const app = buildServer(createRepository(), { memberClient } as never);
@@ -156,6 +186,57 @@ describe("expert mobile authentication", () => {
       expect(accept.statusCode).toBe(403);
       expect(accept.json()).toMatchObject({ code: "EXPERT_MEMBER_INACTIVE" });
       expect(repository.cases[0]).toMatchObject({ status: "expert_invited" });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("refreshes a pending first-login session after approval before accepting an invitation", async () => {
+    const repository = createRepository();
+    repository.cases[0]!.invitedExpertId = "expert-member-001";
+    const memberClient = createMemberClient({ status: "pending", onboardingStatus: "profile_submitted", serviceStatus: "offline", availabilityConsent: true });
+    memberClient.getStatus.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        memberId: "expert-member-001",
+        name: "张五",
+        mobile: "13912345678",
+        hospital: "蒙城县人民医院",
+        department: "心内科",
+        title: "主任医师",
+        status: "active",
+        roleType: "expert",
+        onboardingStatus: "active",
+        serviceStatus: "available",
+        availabilityConsent: true
+      }
+    });
+    const doctorClient = {
+      sendExpertAction: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
+      getCase: vi.fn(),
+      listCases: vi.fn()
+    };
+    const app = buildServer(repository, { memberClient, doctorClient, requireMemberValidation: true } as never);
+
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { mobile: "13912345678", password: "valid-password" }
+      });
+      expect(login.statusCode).toBe(200);
+
+      const accept = await app.inject({
+        method: "POST",
+        url: "/api/cases/case-1001/accept",
+        headers: { authorization: `Bearer ${login.json().token}`, "x-idempotency-key": "post-approval-accept" },
+        payload: {}
+      });
+
+      expect(accept.statusCode).toBe(200);
+      expect(memberClient.getStatus).toHaveBeenCalledWith({ role: "expert", memberId: "expert-member-001", mobile: "13912345678" });
+      expect(accept.json()).toMatchObject({ status: "expert_accepted" });
     } finally {
       await app.close();
     }

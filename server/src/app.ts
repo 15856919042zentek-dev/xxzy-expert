@@ -169,6 +169,23 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
 
   const activeExpertGuard = async (request: FastifyRequest, reply: FastifyReply) => {
     const session = requireRequestSession(request);
+    if (requireMemberValidation) {
+      const memberResult = await memberClient.getStatus({
+        role: "expert",
+        memberId: session.expert.id,
+        ...(session.mobile ? { mobile: session.mobile } : {})
+      });
+      const blocked = memberResultError(memberResult);
+      if (blocked) {
+        return reply.code(blocked.status).send(blocked.body);
+      }
+      session.memberStatus = memberResult.data!.status;
+      session.memberRoleType = memberResult.data!.roleType;
+      session.mobile = memberResult.data!.mobile;
+      session.expert = { ...session.expert, ...profileFromMember(memberResult.data!) };
+      await repository.saveSession(session);
+    }
+
     if (session.memberStatus && session.memberStatus !== "active") {
       return reply.code(403).send({ code: "EXPERT_MEMBER_INACTIVE", message: "当前专家成员已停用，不能办理新业务" });
     }
@@ -178,26 +195,6 @@ export function buildServer(repository: ExpertRepository = createRepository(), o
     if (!isAvailableForConsultation(session.expert)) {
       return reply.code(403).send({ code: "EXPERT_AVAILABILITY_REQUIRED", message: "请先补充资料并同意接诊后再办理会诊" });
     }
-    if (!requireMemberValidation) {
-      return;
-    }
-    const memberResult = await memberClient.getStatus({
-      role: "expert",
-      memberId: session.expert.id,
-      ...(session.mobile ? { mobile: session.mobile } : {})
-    });
-    const blocked = memberResultError(memberResult);
-    if (blocked) {
-      return reply.code(blocked.status).send(blocked.body);
-    }
-    session.memberStatus = memberResult.data!.status;
-    session.memberRoleType = memberResult.data!.roleType;
-    session.mobile = memberResult.data!.mobile;
-    session.expert = { ...session.expert, ...profileFromMember(memberResult.data!) };
-    if (!isAvailableForConsultation(session.expert)) {
-      return reply.code(403).send({ code: "EXPERT_AVAILABILITY_REQUIRED", message: "请先补充资料并同意接诊后再办理会诊" });
-    }
-    await repository.saveSession(session);
   };
 
   app.get("/health", async () => ({
@@ -837,7 +834,7 @@ function memberResultError(result: MemberClientResult<ExpertMember>) {
       body: { code: "EXPERT_MEMBER_ROLE_MISMATCH", message: "当前成员不是专家身份" }
     };
   }
-  if (result.data.status !== "active") {
+  if (!["active", "pending"].includes(result.data.status)) {
     return {
       status: 403,
       body: { code: "EXPERT_MEMBER_INACTIVE", message: "当前专家成员已停用，不能办理新业务" }

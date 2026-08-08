@@ -182,7 +182,7 @@ export interface ExpertSession {
   role: "expert";
   token: string;
   expert: ExpertProfile;
-  memberStatus?: "active" | "inactive" | "left" | "paused";
+  memberStatus?: "pending" | "active" | "inactive" | "left" | "paused";
   memberRoleType?: string;
   mobile?: string;
 }

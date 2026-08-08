@@ -7,7 +7,7 @@ export interface ExpertMember {
   hospital: string;
   department: string;
   title: string;
-  status: "active" | "inactive" | "left" | "paused";
+  status: "pending" | "active" | "inactive" | "left" | "paused";
   roleType: string;
   onboardingStatus?: ExpertProfileOnboardingStatus | undefined;
   serviceStatus?: "available" | "busy" | "offline" | "paused" | undefined;
@@ -37,7 +37,7 @@ const memberSchema = z.object({
   hospital: z.string(),
   department: z.string(),
   title: z.string(),
-  status: z.enum(["active", "inactive", "left", "paused"]),
+  status: z.enum(["pending", "active", "inactive", "left", "paused"]),
   roleType: z.string(),
   onboardingStatus: z.enum(["invited", "profile_submitted", "under_review", "active", "paused", "rejected"]).optional(),
   serviceStatus: z.enum(["available", "busy", "offline", "paused"]).optional(),
